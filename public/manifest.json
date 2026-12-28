@@ -1,0 +1,29 @@
+{
+  "name": "BreakMatch M — Chasse aux Breaks 4x4 Suisse",
+  "short_name": "BreakMatch M",
+  "description": "App de swipe synchronisée à deux (connexion Google) pour trouver votre break 4x4 en Suisse.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#080A0F",
+  "theme_color": "#080A0F",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

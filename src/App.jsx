@@ -1,0 +1,1486 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  Heart, X, ExternalLink, Camera, Upload, Link2, Flame, ShieldCheck,
+  AlertTriangle, Gauge, MapPin, Plus, CheckSquare, Square, SlidersHorizontal,
+  Sparkles, User, RotateCcw, Copy, Check, Wifi, WifiOff, ArrowLeftRight,
+  Trash2, LogOut, Lock
+} from 'lucide-react';
+import {
+  collection, doc, onSnapshot, setDoc, deleteDoc
+} from 'firebase/firestore';
+import {
+  onAuthStateChanged, signInWithPopup, signOut
+} from 'firebase/auth';
+import { db, auth, googleProvider, isFirebaseConfigured } from './firebase';
+import { INITIAL_CARS, DEFAULT_CHECKLIST } from './data/cars';
+import BrandLogo from './components/BrandLogo';
+import CarIllustration from './components/CarIllustration';
+
+const AMBIENT_THEMES = {
+  mblue: { name: 'Bleu M', accent: '#009ADA', glow: 'rgba(0,154,218,0.28)' },
+  track: { name: 'Rouge Track', accent: '#E21A2C', glow: 'rgba(226,26,44,0.28)' },
+  touring: { name: 'Violet Touring', accent: '#8B5CF6', glow: 'rgba(139,92,246,0.28)' },
+  alpina: { name: 'Émeraude ALPINA', accent: '#10B981', glow: 'rgba(16,185,129,0.28)' },
+};
+
+const STORAGE_KEYS = {
+  role: 'breakmatch_role_v2',
+  room: 'breakmatch_room_v2',
+  theme: 'breakmatch_theme_v2',
+  localVotes: 'breakmatch_local_votes_v2',
+  localPhotos: 'breakmatch_local_photos_v2',
+  localCars: 'breakmatch_local_custom_cars_v2',
+  localChecklist: 'breakmatch_local_checklist_v2',
+};
+
+function formatCHF(n) {
+  return `CHF ${Number(n || 0).toLocaleString('fr-CH').replace(/\s/g, "'")}`;
+}
+
+function formatKm(n) {
+  return `${Number(n || 0).toLocaleString('fr-CH').replace(/\s/g, "'")} km`;
+}
+
+function compressImageFile(file, maxWidth = 900, quality = 0.72) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Lecture impossible'));
+    reader.onload = (e) => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Image invalide'));
+      img.onload = () => {
+        const scale = Math.min(1, maxWidth / img.width);
+        const w = Math.round(img.width * scale);
+        const h = Math.round(img.height * scale);
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function GoogleIcon() {
+  return (
+    <svg className="w-5 h-5" viewBox="0 0 24 24">
+      <path fill="#4285F4" d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z" />
+      <path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z" />
+      <path fill="#FBBC05" d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z" />
+      <path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z" />
+    </svg>
+  );
+}
+
+function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [customPhoto, car.id]);
+
+  const showPhoto = Boolean(customPhoto && !imgFailed);
+
+  return (
+    <div className="relative w-full h-56 sm:h-64 bg-[#0B0F17] overflow-hidden border-b border-slate-800/80">
+      {showPhoto ? (
+        <img
+          src={customPhoto}
+          alt={car.model}
+          referrerPolicy="no-referrer"
+          onError={() => setImgFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <CarIllustration colorHex={car.colorHex} brand={car.brand} colorName={car.colorName} />
+      )}
+
+      <div className="absolute inset-x-0 top-0 p-3 flex items-start justify-between gap-2 bg-gradient-to-b from-black/80 via-black/30 to-transparent">
+        <div className="flex flex-wrap gap-1.5">
+          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-black/75 border border-white/15 text-white backdrop-blur-md">
+            {car.year} • {car.drivetrain}
+          </span>
+          {car.reliability >= 90 ? (
+            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 backdrop-blur-md flex items-center gap-1">
+              <ShieldCheck className="w-3.5 h-3.5" /> {car.reliability}/100
+            </span>
+          ) : (
+            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 border border-amber-400/40 text-amber-300 backdrop-blur-md flex items-center gap-1">
+              <AlertTriangle className="w-3.5 h-3.5" /> {car.reliability}/100
+            </span>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenPhotoModal(car);
+          }}
+          className="px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black text-xs font-semibold text-sky-300 border border-sky-400/40 backdrop-blur-md flex items-center gap-1.5 transition"
+        >
+          <Camera className="w-3.5 h-3.5" />
+          <span>{showPhoto ? 'Changer photo' : 'Mettre vraie photo'}</span>
+        </button>
+      </div>
+
+      <div className="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between bg-gradient-to-t from-[#0B0F17] via-black/40 to-transparent">
+        <div>
+          <span className="text-xs font-semibold uppercase tracking-wider text-sky-400">{car.brand}</span>
+          <h3 className="text-lg font-extrabold text-white leading-tight drop-shadow">{car.model}</h3>
+        </div>
+        <div className="text-right shrink-0 ml-2">
+          <div className="px-3 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-white font-black text-base backdrop-blur-md">
+            {formatCHF(car.price)}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export default function App() {
+  // Google Auth State
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(Boolean(isFirebaseConfigured && auth));
+  const [authError, setAuthError] = useState('');
+  const [permissionDenied, setPermissionDenied] = useState(false);
+
+  // Device profile & room
+  const [role, setRole] = useState(() => localStorage.getItem(STORAGE_KEYS.role) || '');
+  const [roomCode, setRoomCode] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('room') || localStorage.getItem(STORAGE_KEYS.room) || 'BREAK-CH-2026').toUpperCase();
+  });
+  const [draftRole, setDraftRole] = useState('moi');
+  const [draftRoom, setDraftRoom] = useState(roomCode);
+  const [themeKey, setThemeKey] = useState(() => localStorage.getItem(STORAGE_KEYS.theme) || 'mblue');
+
+  const [tab, setTab] = useState('swipe');
+  const [votes, setVotes] = useState({});
+  const [photos, setPhotos] = useState({});
+  const [customCars, setCustomCars] = useState([]);
+  const [checklist, setChecklist] = useState({});
+  const [syncOnline, setSyncOnline] = useState(false);
+
+  // Filters
+  const [showFilters, setShowFilters] = useState(false);
+  const [brandFilter, setBrandFilter] = useState('ALL');
+  const [maxPrice, setMaxPrice] = useState(35000);
+  const [maxKm, setMaxKm] = useState(110000);
+  const [onlyReliable, setOnlyReliable] = useState(false);
+
+  // Swipe drag state
+  const [dragX, setDragX] = useState(0);
+  const dragStartRef = useRef(null);
+
+  // Modals
+  const [matchModalCar, setMatchModalCar] = useState(null);
+  const [photoModalCar, setPhotoModalCar] = useState(null);
+  const [photoUrlInput, setPhotoUrlInput] = useState('');
+  const [photoSaving, setPhotoSaving] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [compareIds, setCompareIds] = useState([]);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  // New car manual form
+  const [newCar, setNewCar] = useState({
+    brand: 'BMW',
+    model: '',
+    year: 2021,
+    price: 29900,
+    km: 75000,
+    power: 258,
+    engine: 'B48 2.0T',
+    drivetrain: 'xDrive 4x4',
+    colorName: 'Noir / Gris',
+    colorHex: '#1E293B',
+    location: 'Suisse',
+    url: '',
+  });
+
+  const theme = AMBIENT_THEMES[themeKey] || AMBIENT_THEMES.mblue;
+  const partnerRole = role === 'moi' ? 'partenaire' : 'moi';
+
+  // Listen to Firebase Auth state
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthLoading(false);
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u || null);
+      setPermissionDenied(false);
+      setAuthLoading(false);
+    });
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.theme, themeKey);
+  }, [themeKey]);
+
+  // Firestore Real-Time Subscriptions (only when authenticated if Firebase is configured)
+  useEffect(() => {
+    if (!role || !roomCode) return;
+
+    if (!isFirebaseConfigured || !db) {
+      setSyncOnline(false);
+      try {
+        setVotes(JSON.parse(localStorage.getItem(`${STORAGE_KEYS.localVotes}_${roomCode}`) || '{}'));
+        setPhotos(JSON.parse(localStorage.getItem(`${STORAGE_KEYS.localPhotos}_${roomCode}`) || '{}'));
+        setCustomCars(JSON.parse(localStorage.getItem(`${STORAGE_KEYS.localCars}_${roomCode}`) || '[]'));
+        setChecklist(JSON.parse(localStorage.getItem(`${STORAGE_KEYS.localChecklist}_${roomCode}`) || '{}'));
+      } catch {
+        // ignore parse errors
+      }
+      return;
+    }
+
+    if (!user) return;
+
+    setSyncOnline(true);
+    setPermissionDenied(false);
+
+    const handleFsError = (err) => {
+      console.error('Firestore error:', err);
+      setSyncOnline(false);
+      if (err?.code === 'permission-denied') {
+        setPermissionDenied(true);
+      }
+    };
+
+    const unsubVotes = onSnapshot(
+      collection(db, 'rooms', roomCode, 'votes'),
+      (snap) => {
+        setSyncOnline(true);
+        setPermissionDenied(false);
+        const next = {};
+        snap.forEach((d) => {
+          const data = d.data();
+          if (data?.role && data?.carId && data?.value) {
+            next[`${data.role}_${data.carId}`] = data.value;
+          }
+        });
+        setVotes(next);
+      },
+      handleFsError
+    );
+
+    const unsubPhotos = onSnapshot(
+      collection(db, 'rooms', roomCode, 'photos'),
+      (snap) => {
+        const next = {};
+        snap.forEach((d) => {
+          if (d.data()?.src) next[d.id] = d.data().src;
+        });
+        setPhotos(next);
+      },
+      handleFsError
+    );
+
+    const unsubCars = onSnapshot(
+      collection(db, 'rooms', roomCode, 'customCars'),
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+        setCustomCars(list);
+      },
+      handleFsError
+    );
+
+    const unsubCheck = onSnapshot(
+      doc(db, 'rooms', roomCode, 'meta', 'checklist'),
+      (snap) => {
+        if (snap.exists()) setChecklist(snap.data() || {});
+      },
+      handleFsError
+    );
+
+    return () => {
+      unsubVotes();
+      unsubPhotos();
+      unsubCars();
+      unsubCheck();
+    };
+  }, [role, roomCode, user]);
+
+  const handleGoogleSignIn = async () => {
+    if (!auth || !googleProvider) return;
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      console.error(err);
+      if (err?.code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Domaine non autorisé (${window.location.hostname}). Ajoutez-le dans Firebase > Authentication > Paramètres > Domaines autorisés.`
+        );
+      } else if (err?.code === 'auth/popup-blocked') {
+        setAuthError('Fenêtre bloquée par le navigateur. Autorisez les pop-ups pour ce site et réessayez.');
+      } else if (err?.code !== 'auth/popup-closed-by-user') {
+        setAuthError(`Erreur de connexion Google (${err?.code || 'inconnue'}).`);
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    if (!auth) return;
+    await signOut(auth);
+    setVotes({});
+    setPhotos({});
+    setCustomCars([]);
+    setChecklist({});
+  };
+
+  const allCars = useMemo(() => [...customCars, ...INITIAL_CARS], [customCars]);
+
+  const filteredDeck = useMemo(() => {
+    return allCars.filter((car) => {
+      if (votes[`${role}_${car.id}`]) return false;
+      if (brandFilter !== 'ALL' && car.brand !== brandFilter) return false;
+      if (car.price > maxPrice) return false;
+      if (car.km > maxKm) return false;
+      if (onlyReliable && car.reliability < 88) return false;
+      return true;
+    });
+  }, [allCars, votes, role, brandFilter, maxPrice, maxKm, onlyReliable]);
+
+  const myLikes = useMemo(
+    () => allCars.filter((c) => votes[`${role}_${c.id}`] === 'like'),
+    [allCars, votes, role]
+  );
+
+  const matches = useMemo(
+    () =>
+      allCars.filter(
+        (c) => votes[`moi_${c.id}`] === 'like' && votes[`partenaire_${c.id}`] === 'like'
+      ),
+    [allCars, votes]
+  );
+
+  const currentCar = filteredDeck[0] || null;
+
+  const handleStartEngine = (e) => {
+    e.preventDefault();
+    const cleanRoom = (draftRoom || 'BREAK-CH-2026').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+    localStorage.setItem(STORAGE_KEYS.role, draftRole);
+    localStorage.setItem(STORAGE_KEYS.room, cleanRoom);
+    setRoomCode(cleanRoom);
+    setRole(draftRole);
+  };
+
+  const castVote = async (car, value) => {
+    if (!car || !role) return;
+    const key = `${role}_${car.id}`;
+    const partnerAlreadyLiked = votes[`${partnerRole}_${car.id}`] === 'like';
+
+    const nextVotes = { ...votes, [key]: value };
+    setVotes(nextVotes);
+    setDragX(0);
+
+    if (value === 'like' && partnerAlreadyLiked) {
+      setMatchModalCar(car);
+    }
+
+    if (isFirebaseConfigured && db && user) {
+      try {
+        await setDoc(doc(db, 'rooms', roomCode, 'votes', key), {
+          role,
+          carId: car.id,
+          value,
+          email: user.email || '',
+          updatedAt: Date.now(),
+        });
+      } catch (err) {
+        if (err?.code === 'permission-denied') setPermissionDenied(true);
+      }
+    } else {
+      localStorage.setItem(`${STORAGE_KEYS.localVotes}_${roomCode}`, JSON.stringify(nextVotes));
+    }
+  };
+
+  const resetMyVotes = async () => {
+    if (!window.confirm('Réinitialiser tous TES votes pour revoir toutes les voitures ?')) return;
+    const nextVotes = { ...votes };
+    const myKeys = Object.keys(nextVotes).filter((k) => k.startsWith(`${role}_`));
+    myKeys.forEach((k) => delete nextVotes[k]);
+    setVotes(nextVotes);
+
+    if (isFirebaseConfigured && db && user) {
+      await Promise.all(myKeys.map((k) => deleteDoc(doc(db, 'rooms', roomCode, 'votes', k))));
+    } else {
+      localStorage.setItem(`${STORAGE_KEYS.localVotes}_${roomCode}`, JSON.stringify(nextVotes));
+    }
+  };
+
+  const saveCarPhoto = async (carId, src) => {
+    const nextPhotos = { ...photos, [carId]: src };
+    setPhotos(nextPhotos);
+    if (isFirebaseConfigured && db && user) {
+      await setDoc(doc(db, 'rooms', roomCode, 'photos', carId), {
+        src,
+        updatedBy: user.email || role,
+        updatedAt: Date.now(),
+      });
+    } else {
+      localStorage.setItem(`${STORAGE_KEYS.localPhotos}_${roomCode}`, JSON.stringify(nextPhotos));
+    }
+  };
+
+  const handlePhotoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !photoModalCar) return;
+    setPhotoSaving(true);
+    setPhotoError('');
+    try {
+      const dataUrl = await compressImageFile(file);
+      await saveCarPhoto(photoModalCar.id, dataUrl);
+      setPhotoModalCar(null);
+    } catch {
+      setPhotoError('Impossible de traiter cette image. Essaie une capture d’écran JPG/PNG.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
+
+  const handlePhotoUrlSubmit = async (e) => {
+    e.preventDefault();
+    if (!photoUrlInput.trim() || !photoModalCar) return;
+    setPhotoSaving(true);
+    setPhotoError('');
+    try {
+      await saveCarPhoto(photoModalCar.id, photoUrlInput.trim());
+      setPhotoUrlInput('');
+      setPhotoModalCar(null);
+    } catch {
+      setPhotoError('Erreur lors de l’enregistrement.');
+    } finally {
+      setPhotoSaving(false);
+    }
+  };
+
+  const handleAddCustomCar = async (e) => {
+    e.preventDefault();
+    if (!newCar.model.trim()) return;
+    const id = `custom-${Date.now()}`;
+    const item = {
+      id,
+      brand: newCar.brand,
+      model: newCar.model.trim(),
+      year: Number(newCar.year) || 2021,
+      price: Number(newCar.price) || 30000,
+      km: Number(newCar.km) || 70000,
+      power: Number(newCar.power) || 250,
+      engine: newCar.engine || '2.0T Essence',
+      transmission: 'Automatique',
+      drivetrain: newCar.drivetrain || '4x4',
+      colorName: newCar.colorName || 'Non spécifiée',
+      colorHex: newCar.colorHex || '#1E293B',
+      location: newCar.location || 'Suisse',
+      garage: 'Annonce ajoutée',
+      reliability: 90,
+      reliabilityNote: 'Annonce ajoutée manuellement depuis votre veille.',
+      highlights: ['Ajout manuel', newCar.drivetrain || '4x4', `${newCar.power || 250} ch`],
+      url: newCar.url.trim() || 'https://www.autoscout24.ch/fr',
+      createdAt: Date.now(),
+    };
+
+    const next = [item, ...customCars];
+    setCustomCars(next);
+    if (isFirebaseConfigured && db && user) {
+      await setDoc(doc(db, 'rooms', roomCode, 'customCars', id), item);
+    } else {
+      localStorage.setItem(`${STORAGE_KEYS.localCars}_${roomCode}`, JSON.stringify(next));
+    }
+
+    setNewCar({ ...newCar, model: '', url: '' });
+    setTab('swipe');
+  };
+
+  const toggleChecklist = async (idx) => {
+    const next = { ...checklist, [idx]: !checklist[idx] };
+    setChecklist(next);
+    if (isFirebaseConfigured && db && user) {
+      await setDoc(doc(db, 'rooms', roomCode, 'meta', 'checklist'), next);
+    } else {
+      localStorage.setItem(`${STORAGE_KEYS.localChecklist}_${roomCode}`, JSON.stringify(next));
+    }
+  };
+
+  const toggleCompare = (id) => {
+    setCompareIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 2 ? [...prev, id] : [prev[1], id]
+    );
+  };
+
+  const copyShareUrl = () => {
+    const url = `${window.location.origin}/?room=${encodeURIComponent(roomCode)}`;
+    navigator.clipboard?.writeText(url);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  // Drag handlers
+  const onPointerDown = (e) => {
+    dragStartRef.current = e.clientX;
+  };
+  const onPointerMove = (e) => {
+    if (dragStartRef.current === null) return;
+    setDragX(e.clientX - dragStartRef.current);
+  };
+  const onPointerUp = () => {
+    if (dragStartRef.current === null) return;
+    if (dragX > 95 && currentCar) {
+      castVote(currentCar, 'like');
+    } else if (dragX < -95 && currentCar) {
+      castVote(currentCar, 'nope');
+    } else {
+      setDragX(0);
+    }
+    dragStartRef.current = null;
+  };
+
+  // 1. LOADING AUTH STATE
+  if (authLoading) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <BrandLogo size={64} />
+        <div className="text-xs font-bold uppercase tracking-widest text-sky-400 animate-pulse">
+          Initialisation du cockpit…
+        </div>
+      </div>
+    );
+  }
+
+  // 2. GOOGLE SIGN-IN SCREEN (when Firebase is configured & user not signed in)
+  if (isFirebaseConfigured && auth && !user) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-md rounded-3xl bg-[#11151E]/95 border border-slate-800 shadow-2xl overflow-hidden">
+          <div className="h-1.5 m-stripe" />
+          <div className="p-6 sm:p-8 text-center space-y-6">
+            <div className="flex flex-col items-center">
+              <BrandLogo size={76} />
+              <h1 className="mt-4 text-2xl font-black tracking-tight text-white">
+                BreakMatch <span className="text-sky-400">M</span>
+              </h1>
+              <p className="mt-1 text-sm text-slate-400">
+                Accès privé réservé à vos deux comptes Google
+              </p>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#0B0F17] border border-slate-800 text-xs text-slate-400 flex items-center gap-2.5 text-left">
+              <Lock className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>
+                Vos votes, matchs et photos sont synchronisés en temps réel et protégés en mode production.
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-slate-100 text-slate-900 font-bold text-sm flex items-center justify-center gap-3 shadow-lg active:scale-[0.98] transition"
+            >
+              <GoogleIcon />
+              <span>Se connecter avec Google</span>
+            </button>
+
+            {authError && (
+              <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 text-left">
+                {authError}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. PILOT SELECTION SCREEN (once per device)
+  if (!role) {
+    return (
+      <div className="min-h-dvh flex flex-col items-center justify-center p-5">
+        <div className="w-full max-w-md rounded-3xl bg-[#11151E]/95 border border-slate-800 shadow-2xl overflow-hidden">
+          <div className="h-1.5 m-stripe" />
+          <div className="p-6 sm:p-8">
+            <div className="flex flex-col items-center text-center mb-6">
+              <BrandLogo size={68} />
+              <h1 className="mt-3 text-2xl font-black tracking-tight text-white">
+                BreakMatch <span className="text-sky-400">M</span>
+              </h1>
+              {user && (
+                <div className="mt-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">
+                  Connecté : {user.email}
+                </div>
+              )}
+            </div>
+
+            <form onSubmit={handleStartEngine} className="space-y-5">
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  Qui utilise cet appareil ?
+                </label>
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    { id: 'moi', label: 'Moi', sub: 'Pilote 1' },
+                    { id: 'partenaire', label: 'Mon copain', sub: 'Pilote 2' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setDraftRole(opt.id)}
+                      className={`p-4 rounded-2xl border text-left transition ${
+                        draftRole === opt.id
+                          ? 'bg-sky-500/15 border-sky-400 text-white shadow-[0_0_20px_rgba(56,189,248,0.2)]'
+                          : 'bg-[#0B0F17] border-slate-800 text-slate-400 hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="font-bold text-base">{opt.label}</div>
+                      <div className="text-xs opacity-70">{opt.sub}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">
+                  Code de salon partagé
+                </label>
+                <input
+                  type="text"
+                  value={draftRoom}
+                  onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
+                  placeholder="BREAK-CH-2026"
+                  className="w-full px-4 py-3 rounded-xl bg-[#0B0F17] border border-slate-700 text-white font-mono font-bold tracking-wider focus:outline-none focus:border-sky-400"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#009ADA] via-[#1C3F94] to-[#E21A2C] text-white font-black uppercase tracking-widest text-sm shadow-lg active:scale-[0.98] transition"
+              >
+                Engine Start / Stop • Entrer
+              </button>
+
+              {user && (
+                <button
+                  type="button"
+                  onClick={handleSignOut}
+                  className="w-full py-2 text-xs text-slate-400 hover:text-white"
+                >
+                  Changer de compte Google
+                </button>
+              )}
+            </form>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const rpmRatio = Math.min(1, Math.abs(dragX) / 110);
+
+  return (
+    <div className="min-h-dvh pb-24 flex flex-col">
+      <div className="h-1 m-stripe sticky top-0 z-40" />
+      <header className="sticky top-1 z-30 bg-[#080A0F]/90 backdrop-blur-xl border-b border-slate-800/80 px-4 py-3">
+        <div className="max-w-lg mx-auto flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <BrandLogo size={36} />
+            <div>
+              <div className="font-black text-base leading-none tracking-tight text-white">
+                BreakMatch <span style={{ color: theme.accent }}>M</span>
+              </div>
+              <div className="text-[11px] text-slate-400 flex items-center gap-1.5 mt-0.5">
+                <span className="font-semibold text-slate-300">
+                  {role === 'moi' ? 'Moi' : 'Mon copain'}
+                </span>
+                <span>•</span>
+                {syncOnline ? (
+                  <span className="text-emerald-400 flex items-center gap-1">
+                    <Wifi className="w-3 h-3" /> Sync Live
+                  </span>
+                ) : (
+                  <span className="text-amber-400 flex items-center gap-1">
+                    <WifiOff className="w-3 h-3" /> {permissionDenied ? 'Accès refusé' : 'Local'}
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {tab === 'swipe' && (
+              <button
+                type="button"
+                onClick={() => setShowFilters((s) => !s)}
+                className={`p-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition ${
+                  showFilters
+                    ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                    : 'bg-[#11151E] border-slate-800 text-slate-300'
+                }`}
+              >
+                <SlidersHorizontal className="w-4 h-4" />
+                <span>Filtres</span>
+              </button>
+            )}
+            <div className="px-2.5 py-1.5 rounded-xl bg-[#11151E] border border-slate-800 text-xs font-bold text-rose-400 flex items-center gap-1">
+              <Flame className="w-3.5 h-3.5" />
+              <span>{matches.length}</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4">
+        {permissionDenied && (
+          <div className="mb-4 p-3.5 rounded-2xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200 space-y-1">
+            <div className="font-bold flex items-center gap-1.5">
+              <Lock className="w-4 h-4" /> Compte non autorisé par les règles Firestore
+            </div>
+            <p>
+              L’adresse <b>{user?.email}</b> n’est pas dans la liste autorisée de Firestore Rules. Ajoutez-la en minuscules dans <i>Firestore Database → Règles</i> puis publiez.
+            </p>
+          </div>
+        )}
+
+        {/* TAB 1: SWIPE */}
+        {tab === 'swipe' && (
+          <div className="space-y-4">
+            {showFilters && (
+              <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3 text-xs">
+                <div className="flex flex-wrap gap-1.5">
+                  {['ALL', 'BMW', 'Mercedes-Benz', 'Audi', 'Volkswagen', 'Volvo', 'Skoda'].map((b) => (
+                    <button
+                      key={b}
+                      type="button"
+                      onClick={() => setBrandFilter(b)}
+                      className={`px-2.5 py-1 rounded-lg font-bold border ${
+                        brandFilter === b
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                          : 'bg-[#0B0F17] border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {b === 'ALL' ? 'Toutes' : b}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>Prix max</span>
+                      <span className="text-white font-bold">{formatCHF(maxPrice)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={22000}
+                      max={35000}
+                      step={500}
+                      value={maxPrice}
+                      onChange={(e) => setMaxPrice(Number(e.target.value))}
+                      className="w-full accent-sky-500"
+                    />
+                  </div>
+                  <div>
+                    <div className="flex justify-between text-slate-400 mb-1">
+                      <span>Km max</span>
+                      <span className="text-white font-bold">{formatKm(maxKm)}</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50000}
+                      max={110000}
+                      step={5000}
+                      value={maxKm}
+                      onChange={(e) => setMaxKm(Number(e.target.value))}
+                      className="w-full accent-sky-500"
+                    />
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={onlyReliable}
+                    onChange={(e) => setOnlyReliable(e.target.checked)}
+                    className="accent-emerald-500"
+                  />
+                  <span>Uniquement fiabilité ≥ 88/100 (évite M260)</span>
+                </label>
+              </div>
+            )}
+
+            <div className="grid grid-cols-12 gap-1 px-1">
+              {Array.from({ length: 12 }).map((_, i) => {
+                const active = rpmRatio > i / 12;
+                const color = i < 6 ? '#009ADA' : i < 9 ? '#F59E0B' : '#E21A2C';
+                return (
+                  <div
+                    key={i}
+                    className="h-1.5 rounded-full transition-all duration-75"
+                    style={{
+                      backgroundColor: active ? color : '#1E293B',
+                      boxShadow: active ? `0 0 8px ${color}` : 'none',
+                    }}
+                  />
+                );
+              })}
+            </div>
+
+            {currentCar ? (
+              <div
+                onPointerDown={onPointerDown}
+                onPointerMove={onPointerMove}
+                onPointerUp={onPointerUp}
+                onPointerCancel={onPointerUp}
+                style={{
+                  transform: `translateX(${dragX}px) rotate(${dragX * 0.035}deg)`,
+                  boxShadow: `0 20px 50px -15px ${theme.glow}`,
+                }}
+                className="relative rounded-3xl bg-[#11151E] border border-slate-800 overflow-hidden touch-pan-y select-none transition-transform duration-75"
+              >
+                {dragX > 45 && (
+                  <div className="absolute top-16 left-5 z-20 px-4 py-1.5 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 text-emerald-300 font-black text-xl tracking-widest -rotate-12 backdrop-blur-sm">
+                    LIKE M
+                  </div>
+                )}
+                {dragX < -45 && (
+                  <div className="absolute top-16 right-5 z-20 px-4 py-1.5 rounded-xl border-2 border-rose-500 bg-rose-500/20 text-rose-300 font-black text-xl tracking-widest rotate-12 backdrop-blur-sm">
+                    PASS
+                  </div>
+                )}
+
+                <CarMedia
+                  car={currentCar}
+                  customPhoto={photos[currentCar.id]}
+                  onOpenPhotoModal={(c) => {
+                    setPhotoModalCar(c);
+                    setPhotoUrlInput('');
+                    setPhotoError('');
+                  }}
+                />
+
+                <div className="p-4 space-y-3.5">
+                  <a
+                    href={currentCar.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full py-2.5 px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-sm flex items-center justify-center gap-2 transition"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                    <span>Voir l’annonce & photos du garage ↗</span>
+                  </a>
+
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[10px] uppercase text-slate-400">Kilométrage</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5">{formatKm(currentCar.km)}</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[10px] uppercase text-slate-400">Puissance</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5">{currentCar.power} ch</div>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[10px] uppercase text-slate-400">Moteur</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{currentCar.engine.split(' ')[0]}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <span className="flex items-center gap-1.5">
+                      <MapPin className="w-3.5 h-3.5 text-sky-400" />
+                      {currentCar.location} • {currentCar.garage}
+                    </span>
+                    <span className="font-mono text-[11px] text-slate-500">
+                      {filteredDeck.length} restante{filteredDeck.length > 1 ? 's' : ''}
+                    </span>
+                  </div>
+
+                  <div
+                    className={`p-3 rounded-xl border text-xs leading-relaxed ${
+                      currentCar.reliability >= 88
+                        ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    }`}
+                  >
+                    <div className="font-bold flex items-center gap-1.5 mb-0.5">
+                      <Gauge className="w-3.5 h-3.5" />
+                      Indice Fiabilité : {currentCar.reliability}/100 ({currentCar.engine})
+                    </div>
+                    {currentCar.reliabilityNote}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {(currentCar.highlights || []).map((h, i) => (
+                      <span
+                        key={i}
+                        className="px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-slate-800 text-[11px] text-slate-300"
+                      >
+                        {h}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="p-10 rounded-3xl bg-[#11151E] border border-slate-800 text-center space-y-4">
+                <Sparkles className="w-10 h-10 text-sky-400 mx-auto" />
+                <h3 className="text-lg font-extrabold text-white">Deck terminé !</h3>
+                <p className="text-sm text-slate-400">
+                  Tu as vu toutes les voitures correspondant à tes filtres actuels. Ajoute une nouvelle annonce dans <b>Veille</b> ou consulte vos <b>Matchs</b>.
+                </p>
+                <button
+                  type="button"
+                  onClick={resetMyVotes}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-white inline-flex items-center gap-2"
+                >
+                  <RotateCcw className="w-4 h-4" /> Réinitialiser mes votes
+                </button>
+              </div>
+            )}
+
+            {currentCar && (
+              <div className="flex items-center justify-center gap-8 pt-1">
+                <button
+                  type="button"
+                  onClick={() => castVote(currentCar, 'nope')}
+                  aria-label="Passer"
+                  className="w-16 h-16 rounded-full bg-[#11151E] border-2 border-rose-500/60 text-rose-400 hover:bg-rose-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
+                >
+                  <X className="w-8 h-8" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => castVote(currentCar, 'like')}
+                  aria-label="Liker"
+                  className="w-16 h-16 rounded-full bg-[#11151E] border-2 border-sky-400/80 text-sky-400 hover:bg-sky-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
+                >
+                  <Heart className="w-8 h-8 fill-sky-400/20" />
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 2: MATCHS */}
+        {tab === 'matches' && (
+          <div className="space-y-5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-black text-white flex items-center gap-2">
+                <Flame className="w-5 h-5 text-rose-500" /> Vos Matchs ({matches.length})
+              </h2>
+              {compareIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCompareIds([])}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Effacer comparateur
+                </button>
+              )}
+            </div>
+
+            {matches.length === 0 ? (
+              <div className="p-8 rounded-3xl bg-[#11151E] border border-slate-800 text-center text-sm text-slate-400">
+                Aucun match pour le moment. Les votes restent strictement cachés tant que vous n’avez pas tous les deux liké la même voiture.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {matches.map((car) => {
+                  const isCompared = compareIds.includes(car.id);
+                  return (
+                    <div
+                      key={car.id}
+                      className="rounded-2xl bg-[#11151E] border border-slate-800 overflow-hidden"
+                    >
+                      <div className="p-4 flex items-start justify-between gap-3">
+                        <div>
+                          <div className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</div>
+                          <div className="font-extrabold text-white">{car.model}</div>
+                          <div className="text-xs text-slate-400 mt-1">
+                            {formatCHF(car.price)} • {formatKm(car.km)} • {car.power} ch • {car.location}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => toggleCompare(car.id)}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border flex items-center gap-1 shrink-0 ${
+                            isCompared
+                              ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                              : 'bg-[#0B0F17] border-slate-700 text-slate-300'
+                          }`}
+                        >
+                          <ArrowLeftRight className="w-3.5 h-3.5" />
+                          {isCompared ? 'Sélectionnée' : 'Comparer'}
+                        </button>
+                      </div>
+                      <div className="px-4 pb-3 flex gap-2">
+                        <a
+                          href={car.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 py-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold flex items-center justify-center gap-1.5"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> Voir l’annonce ↗
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setPhotoModalCar(car)}
+                          className="px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-slate-300 text-xs font-bold flex items-center gap-1.5"
+                        >
+                          <Camera className="w-3.5 h-3.5" /> Photo
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {compareIds.length === 2 && (() => {
+              const [c1, c2] = compareIds.map((id) => allCars.find((c) => c.id === id)).filter(Boolean);
+              if (!c1 || !c2) return null;
+              return (
+                <div className="p-4 rounded-2xl bg-[#11151E] border border-sky-500/40 space-y-3">
+                  <div className="text-xs font-black uppercase tracking-wider text-sky-400">
+                    Duel Comparateur
+                  </div>
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    {[c1, c2].map((c) => (
+                      <div key={c.id} className="p-3 rounded-xl bg-[#0B0F17] border border-slate-800 space-y-1.5">
+                        <div className="font-bold text-white leading-snug">{c.model}</div>
+                        <div className="text-sky-300 font-black">{formatCHF(c.price)}</div>
+                        <div className="text-slate-400">{c.year} • {formatKm(c.km)}</div>
+                        <div className="text-slate-300">{c.power} ch • {c.engine}</div>
+                        <div className="font-bold text-emerald-400">Fiabilité : {c.reliability}/100</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
+
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-2.5">
+              <div className="text-sm font-extrabold text-white">Checklist visite & essai (partagée)</div>
+              <div className="space-y-2">
+                {DEFAULT_CHECKLIST.map((item, idx) => {
+                  const checked = Boolean(checklist[idx]);
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => toggleChecklist(idx)}
+                      className="w-full text-left flex items-start gap-2.5 text-xs text-slate-300 hover:text-white"
+                    >
+                      {checked ? (
+                        <CheckSquare className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-600 shrink-0 mt-0.5" />
+                      )}
+                      <span className={checked ? 'line-through text-slate-500' : ''}>{item}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: MES LIKES */}
+        {tab === 'likes' && (
+          <div className="space-y-3">
+            <h2 className="text-lg font-black text-white">Mes Likes ({myLikes.length})</h2>
+            <p className="text-xs text-slate-400">
+              Mode Blind Voting : tes likes restent privés jusqu’à ce que ton partenaire like aussi la même voiture.
+            </p>
+            {myLikes.length === 0 ? (
+              <div className="p-8 rounded-3xl bg-[#11151E] border border-slate-800 text-center text-sm text-slate-400">
+                Tu n’as encore liké aucune voiture.
+              </div>
+            ) : (
+              myLikes.map((car) => (
+                <div
+                  key={car.id}
+                  className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 flex items-center justify-between gap-3"
+                >
+                  <div>
+                    <div className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</div>
+                    <div className="font-bold text-white text-sm">{car.model}</div>
+                    <div className="text-xs text-slate-400">
+                      {formatCHF(car.price)} • {formatKm(car.km)}
+                    </div>
+                  </div>
+                  <a
+                    href={car.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-2.5 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300"
+                  >
+                    <ExternalLink className="w-4 h-4" />
+                  </a>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* TAB 4: VEILLE */}
+        {tab === 'watch' && (
+          <div className="space-y-5">
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
+              <h2 className="text-sm font-extrabold text-white">Recherches pré-filtrées Suisse (&lt;35k CHF, 4x4, Break)</h2>
+              <div className="grid grid-cols-1 gap-2 text-xs">
+                {[
+                  {
+                    label: 'AutoScout24 — BMW 330i / 340i / 530i xDrive Touring',
+                    url: 'https://www.autoscout24.ch/fr/s/mk-bmw?bodyTypes=estate&driveTypes=all-wheel&fuelTypes=petrol&priceTo=35000&yearFrom=2019&mileageTo=110000',
+                  },
+                  {
+                    label: 'Comparis — Breaks 4x4 Essence Suisse < 35k',
+                    url: 'https://www.comparis.ch/carfinder/marktplatz/bmw/330?sort=1',
+                  },
+                  {
+                    label: 'AutoScout24 — Mercedes CLA 250 4MATIC Shooting Brake',
+                    url: 'https://www.autoscout24.ch/fr/s/mk-mercedes-benz/mo-cla-250?bodyTypes=estate&driveTypes=all-wheel&priceTo=35000&yearFrom=2019',
+                  },
+                ].map((link, idx) => (
+                  <a
+                    key={idx}
+                    href={link.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-3 rounded-xl bg-[#0B0F17] border border-slate-800 hover:border-sky-400/40 text-sky-300 font-semibold flex items-center justify-between"
+                  >
+                    <span>{link.label}</span>
+                    <ExternalLink className="w-4 h-4 shrink-0 ml-2" />
+                  </a>
+                ))}
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleAddCustomCar}
+              className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3"
+            >
+              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                <Plus className="w-4 h-4 text-sky-400" /> Ajouter une nouvelle annonce (synchro 2 téléphones)
+              </h3>
+              <div className="grid grid-cols-2 gap-2.5 text-xs">
+                <select
+                  value={newCar.brand}
+                  onChange={(e) => setNewCar({ ...newCar, brand: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                >
+                  <option>BMW</option>
+                  <option>Mercedes-Benz</option>
+                  <option>Audi</option>
+                  <option>Volkswagen</option>
+                  <option>Volvo</option>
+                  <option>Skoda</option>
+                </select>
+                <input
+                  type="text"
+                  required
+                  placeholder="Modèle (ex. 330i Touring M)"
+                  value={newCar.model}
+                  onChange={(e) => setNewCar({ ...newCar, model: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+                <input
+                  type="number"
+                  placeholder="Prix CHF"
+                  value={newCar.price}
+                  onChange={(e) => setNewCar({ ...newCar, price: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+                <input
+                  type="number"
+                  placeholder="Kilométrage"
+                  value={newCar.km}
+                  onChange={(e) => setNewCar({ ...newCar, km: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+                <input
+                  type="number"
+                  placeholder="Année"
+                  value={newCar.year}
+                  onChange={(e) => setNewCar({ ...newCar, year: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Lieu (ex. Lausanne VD)"
+                  value={newCar.location}
+                  onChange={(e) => setNewCar({ ...newCar, location: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+              </div>
+              <input
+                type="url"
+                placeholder="Lien direct AutoScout24 / Comparis (https://...)"
+                value={newCar.url}
+                onChange={(e) => setNewCar({ ...newCar, url: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-xs"
+              />
+              <button
+                type="submit"
+                className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider transition"
+              >
+                Ajouter au deck partagé
+              </button>
+            </form>
+          </div>
+        )}
+
+        {/* TAB 5: COCKPIT & COMPTE GOOGLE */}
+        {tab === 'profile' && (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
+              {user && (
+                <div className="flex items-center justify-between pb-3 border-b border-slate-800">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || 'Profil'}
+                        referrerPolicy="no-referrer"
+                        className="w-10 h-10 rounded-full border border-sky-400/50"
+                      />
+                    ) : (
+                      <div className="w-10 h-10 rounded-full bg-sky-500/20 flex items-center justify-center text-sky-300 font-bold">
+                        {(user.email || 'U')[0].toUpperCase()}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{user.displayName || 'Compte Google'}</div>
+                      <div className="text-xs text-slate-400 truncate">{user.email}</div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleSignOut}
+                    className="px-3 py-1.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-xs font-bold text-slate-300 hover:text-white flex items-center gap-1.5 shrink-0"
+                  >
+                    <LogOut className="w-3.5 h-3.5" /> Sortir
+                  </button>
+                </div>
+              )}
+
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-xs text-slate-400">Appareil configuré pour</div>
+                  <div className="text-lg font-black text-white">
+                    {role === 'moi' ? 'Moi (Pilote 1)' : 'Mon copain (Pilote 2)'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    localStorage.removeItem(STORAGE_KEYS.role);
+                    setRole('');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-xs font-bold text-slate-300"
+                >
+                  Changer
+                </button>
+              </div>
+
+              <div className="p-3 rounded-xl bg-[#0B0F17] border border-slate-800 flex items-center justify-between">
+                <div>
+                  <div className="text-[11px] text-slate-400">Code salon synchronisé</div>
+                  <div className="font-mono font-bold text-sky-400">{roomCode}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={copyShareUrl}
+                  className="px-3 py-2 rounded-xl bg-sky-500/15 border border-sky-400/30 text-sky-300 text-xs font-bold flex items-center gap-1.5"
+                >
+                  {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedCode ? 'Lien copié' : 'Copier lien'}
+                </button>
+              </div>
+
+              <div className="text-xs text-slate-400">
+                Statut Cloud :{' '}
+                {syncOnline ? (
+                  <span className="text-emerald-400 font-bold">Firebase Auth + Firestore connectés (mode production)</span>
+                ) : permissionDenied ? (
+                  <span className="text-rose-400 font-bold">Accès Firestore refusé pour {user?.email}</span>
+                ) : (
+                  <span className="text-amber-400 font-bold">Mode Local (ajoutez les 6 variables VITE_FIREBASE_* sur Vercel)</span>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
+              <div className="text-sm font-extrabold text-white">Éclairage d’ambiance cockpit</div>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(AMBIENT_THEMES).map(([k, t]) => (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => setThemeKey(k)}
+                    className={`p-3 rounded-xl border text-left text-xs font-bold flex items-center gap-2 ${
+                      themeKey === k
+                        ? 'bg-slate-800 border-white/40 text-white'
+                        : 'bg-[#0B0F17] border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    <span className="w-3 h-3 rounded-full" style={{ backgroundColor: t.accent }} />
+                    {t.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={resetMyVotes}
+              className="w-full py-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center justify-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" /> Réinitialiser mes votes
+            </button>
+          </div>
+        )}
+      </main>
+
+      <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#080A0F]/95 backdrop-blur-xl border-t border-slate-800/90 pb-[env(safe-area-inset-bottom)]">
+        <div className="max-w-lg mx-auto grid grid-cols-5 py-2">
+          {[
+            { id: 'swipe', label: 'Swipe', icon: Gauge },
+            { id: 'matches', label: 'Matchs', icon: Flame, badge: matches.length },
+            { id: 'likes', label: 'Likes', icon: Heart },
+            { id: 'watch', label: 'Veille', icon: Plus },
+            { id: 'profile', label: 'Cockpit', icon: User },
+          ].map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`relative flex flex-col items-center gap-1 py-1 text-[11px] font-bold transition ${
+                  active ? 'text-sky-400' : 'text-slate-500 hover:text-slate-300'
+                }`}
+              >
+                <Icon className="w-5 h-5" />
+                <span>{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="absolute top-0 right-3 px-1.5 py-0.2 rounded-full bg-rose-600 text-white text-[10px] font-black">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* MATCH CELEBRATION MODAL */}
+      {matchModalCar && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-[#11151E] border border-sky-400/50 overflow-hidden shadow-2xl">
+            <div className="h-1.5 m-stripe" />
+            <div className="p-6 text-center space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-400 flex items-center justify-center mx-auto">
+                <Flame className="w-8 h-8" />
+              </div>
+              <div>
+                <div className="text-xs font-black uppercase tracking-widest text-sky-400">
+                  C’est un Match !
+                </div>
+                <h3 className="text-xl font-black text-white mt-1">{matchModalCar.model}</h3>
+                <p className="text-sm text-slate-400 mt-1">
+                  {formatCHF(matchModalCar.price)} • {matchModalCar.location}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                <a
+                  href={matchModalCar.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-sm flex items-center justify-center gap-2"
+                >
+                  <ExternalLink className="w-4 h-4" /> Ouvrir l’annonce ↗
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setMatchModalCar(null)}
+                  className="w-full py-2.5 rounded-xl bg-slate-800 text-slate-300 font-bold text-xs"
+                >
+                  Continuer à swiper
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PHOTO IMPORT / URL MODAL */}
+      {photoModalCar && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+          <div className="w-full max-w-sm rounded-3xl bg-[#11151E] border border-slate-700 p-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-white text-sm">Photo réelle — {photoModalCar.brand}</h3>
+              <button
+                type="button"
+                onClick={() => setPhotoModalCar(null)}
+                className="p-1 text-slate-400 hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <label className="block w-full p-4 rounded-2xl border-2 border-dashed border-sky-500/40 bg-sky-500/10 text-center cursor-pointer hover:bg-sky-500/15 transition">
+              <Upload className="w-6 h-6 text-sky-400 mx-auto mb-1.5" />
+              <div className="text-xs font-bold text-white">
+                {photoSaving ? 'Compression & synchronisation…' : 'Importer une capture d’écran / photo'}
+              </div>
+              <div className="text-[11px] text-slate-400 mt-0.5">
+                Compressée automatiquement et visible sur vos 2 téléphones
+              </div>
+              <input
+                type="file"
+                accept="image/*"
+                onChange={handlePhotoFileChange}
+                disabled={photoSaving}
+                className="hidden"
+              />
+            </label>
+
+            <form onSubmit={handlePhotoUrlSubmit} className="space-y-2">
+              <div className="text-[11px] text-slate-400 flex items-center gap-1.5">
+                <Link2 className="w-3.5 h-3.5" /> Ou coller l’URL directe d’une image :
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  value={photoUrlInput}
+                  onChange={(e) => setPhotoUrlInput(e.target.value)}
+                  placeholder="https://..."
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  disabled={photoSaving}
+                  className="px-3.5 py-2 rounded-xl bg-sky-600 text-white text-xs font-bold"
+                >
+                  OK
+                </button>
+              </div>
+            </form>
+
+            {photoError && <div className="text-xs text-rose-400">{photoError}</div>}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
