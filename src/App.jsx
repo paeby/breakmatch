@@ -176,6 +176,7 @@ export default function App() {
 
   // Swipe drag state
   const [dragX, setDragX] = useState(0);
+  const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef(null);
 
   // Modals
@@ -526,30 +527,43 @@ export default function App() {
     setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  // Drag handlers
+  // Drag handlers (horizontal intent detection so vertical iOS scrolling isn't hijacked)
   const onPointerDown = (e) => {
-    dragStartRef.current = e.clientX;
+    if (e.target.closest('button, a, input, select, textarea')) return;
+    dragStartRef.current = { x: e.clientX, y: e.clientY, locked: null };
   };
   const onPointerMove = (e) => {
-    if (dragStartRef.current === null) return;
-    setDragX(e.clientX - dragStartRef.current);
+    const start = dragStartRef.current;
+    if (!start) return;
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+    if (start.locked === null) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return;
+      start.locked = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (start.locked === 'x') setIsDragging(true);
+    }
+    if (start.locked === 'x') {
+      setDragX(dx);
+    }
   };
   const onPointerUp = () => {
-    if (dragStartRef.current === null) return;
-    if (dragX > 95 && currentCar) {
+    const start = dragStartRef.current;
+    if (!start) return;
+    if (start.locked === 'x' && dragX > 95 && currentCar) {
       castVote(currentCar, 'like');
-    } else if (dragX < -95 && currentCar) {
+    } else if (start.locked === 'x' && dragX < -95 && currentCar) {
       castVote(currentCar, 'nope');
     } else {
       setDragX(0);
     }
+    setIsDragging(false);
     dragStartRef.current = null;
   };
 
   // 1. LOADING AUTH STATE
   if (authLoading) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-6 text-center space-y-4">
+      <div className="min-h-dvh flex flex-col items-center justify-center px-6 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center space-y-4">
         <BrandLogo size={64} />
         <div className="text-xs font-bold uppercase tracking-widest text-sky-400 animate-pulse">
           Initialisation du cockpit…
@@ -561,7 +575,7 @@ export default function App() {
   // 2. GOOGLE SIGN-IN SCREEN (when Firebase is configured & user not signed in)
   if (isFirebaseConfigured && auth && !user) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-5">
+      <div className="min-h-dvh flex flex-col items-center justify-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md rounded-3xl bg-[#11151E]/95 border border-slate-800 shadow-2xl overflow-hidden">
           <div className="h-1.5 m-stripe" />
           <div className="p-6 sm:p-8 text-center space-y-6">
@@ -605,7 +619,7 @@ export default function App() {
   // 3. PILOT SELECTION SCREEN (once per device)
   if (!role) {
     return (
-      <div className="min-h-dvh flex flex-col items-center justify-center p-5">
+      <div className="min-h-dvh flex flex-col items-center justify-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         <div className="w-full max-w-md rounded-3xl bg-[#11151E]/95 border border-slate-800 shadow-2xl overflow-hidden">
           <div className="h-1.5 m-stripe" />
           <div className="p-6 sm:p-8">
@@ -657,7 +671,7 @@ export default function App() {
                   value={draftRoom}
                   onChange={(e) => setDraftRoom(e.target.value.toUpperCase())}
                   placeholder="BREAK-CH-2026"
-                  className="w-full px-4 py-3 rounded-xl bg-[#0B0F17] border border-slate-700 text-white font-mono font-bold tracking-wider focus:outline-none focus:border-sky-400"
+                  className="w-full px-4 py-3 rounded-xl bg-[#0B0F17] border border-slate-700 text-base text-white font-mono font-bold tracking-wider focus:outline-none focus:border-sky-400"
                 />
               </div>
 
@@ -687,9 +701,10 @@ export default function App() {
   const rpmRatio = Math.min(1, Math.abs(dragX) / 110);
 
   return (
-    <div className="min-h-dvh pb-24 flex flex-col">
-      <div className="h-1 m-stripe sticky top-0 z-40" />
-      <header className="sticky top-1 z-30 bg-[#080A0F]/90 backdrop-blur-xl border-b border-slate-800/80 px-4 py-3">
+    <div className="min-h-dvh pb-[calc(6rem+env(safe-area-inset-bottom))] flex flex-col overflow-x-clip">
+      <div className="sticky top-0 z-40 bg-[#080A0F]/90 backdrop-blur-xl pt-[env(safe-area-inset-top)]">
+        <div className="h-1 m-stripe" />
+        <header className="border-b border-slate-800/80 px-4 py-3">
         <div className="max-w-lg mx-auto flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <BrandLogo size={36} />
@@ -737,6 +752,7 @@ export default function App() {
           </div>
         </div>
       </header>
+      </div>
 
       <main className="flex-1 w-full max-w-lg mx-auto px-4 pt-4">
         {permissionDenied && (
@@ -842,7 +858,9 @@ export default function App() {
                   transform: `translateX(${dragX}px) rotate(${dragX * 0.035}deg)`,
                   boxShadow: `0 20px 50px -15px ${theme.glow}`,
                 }}
-                className="relative rounded-3xl bg-[#11151E] border border-slate-800 overflow-hidden touch-pan-y select-none transition-transform duration-75"
+                className={`relative rounded-3xl bg-[#11151E] border border-slate-800 overflow-hidden touch-pan-y select-none ios-no-callout ${
+                  isDragging ? '' : 'transition-transform duration-150 ease-out'
+                }`}
               >
                 {dragX > 45 && (
                   <div className="absolute top-16 left-5 z-20 px-4 py-1.5 rounded-xl border-2 border-emerald-400 bg-emerald-500/20 text-emerald-300 font-black text-xl tracking-widest -rotate-12 backdrop-blur-sm">
@@ -1171,11 +1189,11 @@ export default function App() {
               <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
                 <Plus className="w-4 h-4 text-sky-400" /> Ajouter une nouvelle annonce (synchro 2 téléphones)
               </h3>
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
+              <div className="grid grid-cols-2 gap-2.5 text-base sm:text-xs">
                 <select
                   value={newCar.brand}
                   onChange={(e) => setNewCar({ ...newCar, brand: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 >
                   <option>BMW</option>
                   <option>Mercedes-Benz</option>
@@ -1190,35 +1208,35 @@ export default function App() {
                   placeholder="Modèle (ex. 330i Touring M)"
                   value={newCar.model}
                   onChange={(e) => setNewCar({ ...newCar, model: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
                 <input
                   type="number"
                   placeholder="Prix CHF"
                   value={newCar.price}
                   onChange={(e) => setNewCar({ ...newCar, price: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
                 <input
                   type="number"
                   placeholder="Kilométrage"
                   value={newCar.km}
                   onChange={(e) => setNewCar({ ...newCar, km: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
                 <input
                   type="number"
                   placeholder="Année"
                   value={newCar.year}
                   onChange={(e) => setNewCar({ ...newCar, year: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
                 <input
                   type="text"
                   placeholder="Lieu (ex. Lausanne VD)"
                   value={newCar.location}
                   onChange={(e) => setNewCar({ ...newCar, location: e.target.value })}
-                  className="px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
               </div>
               <input
@@ -1226,7 +1244,7 @@ export default function App() {
                 placeholder="Lien direct AutoScout24 / Comparis (https://...)"
                 value={newCar.url}
                 onChange={(e) => setNewCar({ ...newCar, url: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-xs"
+                className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
               />
               <button
                 type="submit"
@@ -1385,7 +1403,7 @@ export default function App() {
 
       {/* MATCH CELEBRATION MODAL */}
       {matchModalCar && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto">
           <div className="w-full max-w-sm rounded-3xl bg-[#11151E] border border-sky-400/50 overflow-hidden shadow-2xl">
             <div className="h-1.5 m-stripe" />
             <div className="p-6 text-center space-y-4">
@@ -1425,7 +1443,7 @@ export default function App() {
 
       {/* PHOTO IMPORT / URL MODAL */}
       {photoModalCar && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-5">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] overflow-y-auto">
           <div className="w-full max-w-sm rounded-3xl bg-[#11151E] border border-slate-700 p-5 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-extrabold text-white text-sm">Photo réelle — {photoModalCar.brand}</h3>
@@ -1465,7 +1483,7 @@ export default function App() {
                   value={photoUrlInput}
                   onChange={(e) => setPhotoUrlInput(e.target.value)}
                   placeholder="https://..."
-                  className="flex-1 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-xs text-white"
+                  className="flex-1 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-base sm:text-xs text-white"
                 />
                 <button
                   type="submit"
