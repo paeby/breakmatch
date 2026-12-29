@@ -3,7 +3,7 @@ import {
   Heart, X, ExternalLink, Camera, Upload, Link2, Flame, ShieldCheck,
   AlertTriangle, Gauge, MapPin, Plus, CheckSquare, Square, SlidersHorizontal,
   Sparkles, User, RotateCcw, Copy, Check, Wifi, WifiOff, ArrowLeftRight,
-  Trash2, LogOut, Lock
+  Trash2, LogOut, Lock, RefreshCw, Clock, Package, Globe, Save
 } from 'lucide-react';
 import {
   collection, doc, onSnapshot, setDoc, deleteDoc
@@ -12,7 +12,8 @@ import {
   onAuthStateChanged, signInWithPopup, signOut
 } from 'firebase/auth';
 import { db, auth, googleProvider, isFirebaseConfigured } from './firebase';
-import { INITIAL_CARS, DEFAULT_CHECKLIST } from './data/cars';
+import { INITIAL_CARS, DEFAULT_CHECKLIST, SWISS_PORTAL_LINKS } from './data/cars';
+import { DEFAULT_CRITERIA } from '../lib/criteria';
 import BrandLogo from './components/BrandLogo';
 import CarIllustration from './components/CarIllustration';
 
@@ -39,6 +40,20 @@ function formatCHF(n) {
 
 function formatKm(n) {
   return `${Number(n || 0).toLocaleString('fr-CH').replace(/\s/g, "'")} km`;
+}
+
+function formatSyncTime(ts) {
+  if (!ts) return 'Jamais';
+  try {
+    return new Date(ts).toLocaleString('fr-CH', {
+      day: '2-digit',
+      month: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Récemment';
+  }
 }
 
 function compressImageFile(file, maxWidth = 900, quality = 0.72) {
@@ -78,18 +93,19 @@ function GoogleIcon() {
 
 function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
   const [imgFailed, setImgFailed] = useState(false);
+  const effectivePhoto = customPhoto || car.image || '';
 
   useEffect(() => {
     setImgFailed(false);
-  }, [customPhoto, car.id]);
+  }, [effectivePhoto, car.id]);
 
-  const showPhoto = Boolean(customPhoto && !imgFailed);
+  const showPhoto = Boolean(effectivePhoto && !imgFailed);
 
   return (
     <div className="relative w-full h-56 sm:h-64 bg-[#0B0F17] overflow-hidden border-b border-slate-800/80">
       {showPhoto ? (
         <img
-          src={customPhoto}
+          src={effectivePhoto}
           alt={car.model}
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
@@ -104,6 +120,11 @@ function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
           <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-black/75 border border-white/15 text-white backdrop-blur-md">
             {car.year} • {car.drivetrain}
           </span>
+          {car.trunkLiters && (
+            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 border border-sky-400/40 text-sky-200 backdrop-blur-md flex items-center gap-1">
+              <Package className="w-3 h-3" /> {car.trunkLiters} L
+            </span>
+          )}
           {car.reliability >= 90 ? (
             <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 backdrop-blur-md flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5" /> {car.reliability}/100
@@ -164,12 +185,22 @@ export default function App() {
   const [votes, setVotes] = useState({});
   const [photos, setPhotos] = useState({});
   const [customCars, setCustomCars] = useState([]);
+  const [syncedListings, setSyncedListings] = useState([]);
+  const [syncStatus, setSyncStatus] = useState(null);
+  const [criteria, setCriteria] = useState(DEFAULT_CRITERIA);
+  const [criteriaDraft, setCriteriaDraft] = useState(DEFAULT_CRITERIA);
+  const [showCriteriaEditor, setShowCriteriaEditor] = useState(false);
+  const [criteriaSaved, setCriteriaSaved] = useState(false);
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
+  const [syncError, setSyncError] = useState('');
   const [checklist, setChecklist] = useState({});
   const [syncOnline, setSyncOnline] = useState(false);
 
   // Filters
   const [showFilters, setShowFilters] = useState(false);
   const [brandFilter, setBrandFilter] = useState('ALL');
+  const [drivetrainFilter, setDrivetrainFilter] = useState('ALL');
+  const [minTrunk, setMinTrunk] = useState(500);
   const [maxPrice, setMaxPrice] = useState(35000);
   const [maxKm, setMaxKm] = useState(110000);
   const [onlyReliable, setOnlyReliable] = useState(false);
@@ -185,6 +216,7 @@ export default function App() {
   const [photoUrlInput, setPhotoUrlInput] = useState('');
   const [photoSaving, setPhotoSaving] = useState(false);
   const [photoError, setPhotoError] = useState('');
+  const [previewFetching, setPreviewFetching] = useState(false);
   const [compareIds, setCompareIds] = useState([]);
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -196,12 +228,15 @@ export default function App() {
     price: 29900,
     km: 75000,
     power: 258,
-    engine: 'B48 2.0T',
-    drivetrain: 'xDrive 4x4',
+    trunkLiters: 500,
+    engine: 'B48 2.0T Essence',
+    drivetrain: '4x4',
     colorName: 'Noir / Gris',
     colorHex: '#1E293B',
     location: 'Suisse',
+    driveTimeFromLausanne: '',
     url: '',
+    image: '',
   });
 
   const theme = AMBIENT_THEMES[themeKey] || AMBIENT_THEMES.mblue;
@@ -295,6 +330,37 @@ export default function App() {
       handleFsError
     );
 
+    const unsubListings = onSnapshot(
+      collection(db, 'rooms', roomCode, 'listings'),
+      (snap) => {
+        const list = [];
+        snap.forEach((d) => list.push({ id: d.id, ...d.data() }));
+        list.sort((a, b) => (b.createdAt || b.lastSeenAt || 0) - (a.createdAt || a.lastSeenAt || 0));
+        setSyncedListings(list);
+      },
+      handleFsError
+    );
+
+    const unsubSyncStatus = onSnapshot(
+      doc(db, 'rooms', roomCode, 'meta', 'syncStatus'),
+      (snap) => {
+        if (snap.exists()) setSyncStatus(snap.data() || null);
+      },
+      handleFsError
+    );
+
+    const unsubCriteria = onSnapshot(
+      doc(db, 'rooms', roomCode, 'meta', 'criteria'),
+      (snap) => {
+        if (snap.exists()) {
+          const merged = { ...DEFAULT_CRITERIA, ...(snap.data() || {}) };
+          setCriteria(merged);
+          setCriteriaDraft(merged);
+        }
+      },
+      handleFsError
+    );
+
     const unsubCheck = onSnapshot(
       doc(db, 'rooms', roomCode, 'meta', 'checklist'),
       (snap) => {
@@ -307,6 +373,9 @@ export default function App() {
       unsubVotes();
       unsubPhotos();
       unsubCars();
+      unsubListings();
+      unsubSyncStatus();
+      unsubCriteria();
       unsubCheck();
     };
   }, [role, roomCode, user]);
@@ -336,21 +405,126 @@ export default function App() {
     setVotes({});
     setPhotos({});
     setCustomCars([]);
+    setSyncedListings([]);
+    setSyncStatus(null);
     setChecklist({});
   };
 
-  const allCars = useMemo(() => [...customCars, ...INITIAL_CARS], [customCars]);
+  const handleTriggerSyncNow = async () => {
+    if (!user || isSyncingNow) return;
+    setIsSyncingNow(true);
+    setSyncError('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/sync-cars', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ roomCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+    } catch (err) {
+      setSyncError(err.message || 'Impossible de lancer la synchronisation.');
+    } finally {
+      setIsSyncingNow(false);
+    }
+  };
+
+  const handleSaveCriteria = async (e) => {
+    e.preventDefault();
+    const next = {
+      ...criteria,
+      minTrunkLiters: Math.max(300, Number(criteriaDraft.minTrunkLiters) || 500),
+      maxPrice: Math.max(5000, Number(criteriaDraft.maxPrice) || 35000),
+      maxKm: Math.max(10000, Number(criteriaDraft.maxKm) || 110000),
+      minYear: Math.max(2010, Number(criteriaDraft.minYear) || 2019),
+      originCity: String(criteriaDraft.originCity || 'Lausanne').trim() || 'Lausanne',
+      qualityNotes: String(criteriaDraft.qualityNotes || DEFAULT_CRITERIA.qualityNotes).trim(),
+      updatedAt: Date.now(),
+    };
+    setCriteria(next);
+    if (isFirebaseConfigured && db && user) {
+      await setDoc(doc(db, 'rooms', roomCode, 'meta', 'criteria'), next, { merge: true });
+    }
+    setCriteriaSaved(true);
+    setTimeout(() => setCriteriaSaved(false), 2000);
+  };
+
+  const fetchListingPreviewImage = async (targetUrl) => {
+    if (!user || !targetUrl?.trim()) return { image: null, error: 'Connexion Google requise.' };
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/listing-preview', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ url: targetUrl.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { image: null, error: data.error || 'Impossible de lire cette annonce.' };
+      }
+      if (data.image) return { image: data.image, error: null };
+      if (data.blocked) {
+        return {
+          image: null,
+          error: 'Ce site bloque l’extraction auto — importe une capture d’écran ou colle l’URL directe de l’image.',
+        };
+      }
+      return {
+        image: null,
+        error: 'Aucune photo trouvée automatiquement sur cette page.',
+      };
+    } catch {
+      return { image: null, error: 'Erreur réseau lors de la lecture de la page.' };
+    }
+  };
+
+  const allCars = useMemo(() => {
+    if (syncedListings.length > 0) {
+      const knownIds = new Set([
+        ...customCars.map((c) => c.id),
+        ...syncedListings.map((c) => c.id),
+      ]);
+      // Keep any starter car that already received a vote so historical matches aren't lost
+      const votedStarters = INITIAL_CARS.filter(
+        (c) => !knownIds.has(c.id) && (votes[`moi_${c.id}`] || votes[`partenaire_${c.id}`])
+      );
+      return [...customCars, ...syncedListings, ...votedStarters];
+    }
+    return [...customCars, ...INITIAL_CARS];
+  }, [customCars, syncedListings, votes]);
+
+  const availableBrands = useMemo(() => {
+    const set = new Set(allCars.filter((c) => c.status !== 'outdated').map((c) => c.brand).filter(Boolean));
+    return ['ALL', ...Array.from(set).sort()];
+  }, [allCars]);
 
   const filteredDeck = useMemo(() => {
     return allCars.filter((car) => {
+      if (car.status === 'outdated') return false;
       if (votes[`${role}_${car.id}`]) return false;
       if (brandFilter !== 'ALL' && car.brand !== brandFilter) return false;
+      if (drivetrainFilter === '4x4' && !/4x4|xdrive|quattro|4matic|4motion|awd/i.test(car.drivetrain || '')) {
+        return false;
+      }
+      if (drivetrainFilter === 'traction' && !/traction|fwd|avant/i.test(car.drivetrain || '')) {
+        return false;
+      }
+      if ((car.trunkLiters || 500) < minTrunk) return false;
       if (car.price > maxPrice) return false;
       if (car.km > maxKm) return false;
       if (onlyReliable && car.reliability < 88) return false;
       return true;
     });
-  }, [allCars, votes, role, brandFilter, maxPrice, maxKm, onlyReliable]);
+  }, [allCars, votes, role, brandFilter, drivetrainFilter, minTrunk, maxPrice, maxKm, onlyReliable]);
 
   const myLikes = useMemo(
     () => allCars.filter((c) => votes[`${role}_${c.id}`] === 'like'),
@@ -470,6 +644,7 @@ export default function App() {
     e.preventDefault();
     if (!newCar.model.trim()) return;
     const id = `custom-${Date.now()}`;
+    const trunkLiters = Number(newCar.trunkLiters) || 500;
     const item = {
       id,
       brand: newCar.brand,
@@ -478,17 +653,22 @@ export default function App() {
       price: Number(newCar.price) || 30000,
       km: Number(newCar.km) || 70000,
       power: Number(newCar.power) || 250,
-      engine: newCar.engine || '2.0T Essence',
+      trunkLiters,
+      engine: newCar.engine || 'Essence',
       transmission: 'Automatique',
       drivetrain: newCar.drivetrain || '4x4',
       colorName: newCar.colorName || 'Non spécifiée',
       colorHex: newCar.colorHex || '#1E293B',
       location: newCar.location || 'Suisse',
+      driveTimeFromLausanne: newCar.driveTimeFromLausanne.trim() || 'Suisse',
       garage: 'Annonce ajoutée',
+      sourcePortal: 'Ajout manuel',
       reliability: 90,
       reliabilityNote: 'Annonce ajoutée manuellement depuis votre veille.',
-      highlights: ['Ajout manuel', newCar.drivetrain || '4x4', `${newCar.power || 250} ch`],
+      highlights: [`Coffre ${trunkLiters} L`, newCar.drivetrain || '4x4', `${newCar.power || 250} ch`],
       url: newCar.url.trim() || 'https://www.autoscout24.ch/fr',
+      image: newCar.image.trim() || null,
+      status: 'active',
       createdAt: Date.now(),
     };
 
@@ -500,7 +680,7 @@ export default function App() {
       localStorage.setItem(`${STORAGE_KEYS.localCars}_${roomCode}`, JSON.stringify(next));
     }
 
-    setNewCar({ ...newCar, model: '', url: '' });
+    setNewCar({ ...newCar, model: '', url: '', image: '', driveTimeFromLausanne: '' });
     setTab('swipe');
   };
 
@@ -772,7 +952,7 @@ export default function App() {
             {showFilters && (
               <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3 text-xs">
                 <div className="flex flex-wrap gap-1.5">
-                  {['ALL', 'BMW', 'Mercedes-Benz', 'Audi', 'Volkswagen', 'Volvo', 'Skoda'].map((b) => (
+                  {availableBrands.map((b) => (
                     <button
                       key={b}
                       type="button"
@@ -787,6 +967,26 @@ export default function App() {
                     </button>
                   ))}
                 </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { id: 'ALL', label: '4x4 & Traction' },
+                    { id: '4x4', label: '4x4 uniquement' },
+                    { id: 'traction', label: 'Traction uniquement' },
+                  ].map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => setDrivetrainFilter(d.id)}
+                      className={`px-2.5 py-1 rounded-lg font-bold border ${
+                        drivetrainFilter === d.id
+                          ? 'bg-sky-500/20 border-sky-400 text-sky-300'
+                          : 'bg-[#0B0F17] border-slate-800 text-slate-400'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <div className="flex justify-between text-slate-400 mb-1">
@@ -795,7 +995,7 @@ export default function App() {
                     </div>
                     <input
                       type="range"
-                      min={22000}
+                      min={18000}
                       max={35000}
                       step={500}
                       value={maxPrice}
@@ -810,7 +1010,7 @@ export default function App() {
                     </div>
                     <input
                       type="range"
-                      min={50000}
+                      min={40000}
                       max={110000}
                       step={5000}
                       value={maxKm}
@@ -819,6 +1019,21 @@ export default function App() {
                     />
                   </div>
                 </div>
+                <div>
+                  <div className="flex justify-between text-slate-400 mb-1">
+                    <span>Coffre min</span>
+                    <span className="text-white font-bold">≥ {minTrunk} L</span>
+                  </div>
+                  <input
+                    type="range"
+                    min={450}
+                    max={650}
+                    step={25}
+                    value={minTrunk}
+                    onChange={(e) => setMinTrunk(Number(e.target.value))}
+                    className="w-full accent-sky-500"
+                  />
+                </div>
                 <label className="flex items-center gap-2 text-slate-300 cursor-pointer">
                   <input
                     type="checkbox"
@@ -826,7 +1041,7 @@ export default function App() {
                     onChange={(e) => setOnlyReliable(e.target.checked)}
                     className="accent-emerald-500"
                   />
-                  <span>Uniquement fiabilité ≥ 88/100 (évite M260)</span>
+                  <span>Uniquement fiabilité ≥ 88/100 (moteurs éprouvés)</span>
                 </label>
               </div>
             )}
@@ -892,32 +1107,50 @@ export default function App() {
                     className="w-full py-2.5 px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-sm flex items-center justify-center gap-2 transition"
                   >
                     <ExternalLink className="w-4 h-4" />
-                    <span>Voir l’annonce & photos du garage ↗</span>
+                    <span>Voir l’annonce ({currentCar.sourcePortal || 'site'}) ↗</span>
                   </a>
 
-                  <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
-                      <div className="text-[10px] uppercase text-slate-400">Kilométrage</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5">{formatKm(currentCar.km)}</div>
+                  <div className="grid grid-cols-4 gap-1.5 text-center">
+                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[10px] uppercase text-slate-400">Km</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{formatKm(currentCar.km)}</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[10px] uppercase text-slate-400">Coffre</div>
+                      <div className="text-xs font-extrabold text-sky-300 mt-0.5">{currentCar.trunkLiters || 500} L</div>
+                    </div>
+                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
                       <div className="text-[10px] uppercase text-slate-400">Puissance</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5">{currentCar.power} ch</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5">{currentCar.power ? `${currentCar.power} ch` : '—'}</div>
                     </div>
-                    <div className="p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
                       <div className="text-[10px] uppercase text-slate-400">Moteur</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{currentCar.engine.split(' ')[0]}</div>
+                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{(currentCar.engine || 'Essence').split(' ')[0]}</div>
                     </div>
                   </div>
 
-                  <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-sky-400" />
-                      {currentCar.location} • {currentCar.garage}
-                    </span>
-                    <span className="font-mono text-[11px] text-slate-500">
-                      {filteredDeck.length} restante{filteredDeck.length > 1 ? 's' : ''}
-                    </span>
+                  <div className="space-y-1.5 text-xs text-slate-400">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                        <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                        <span className="truncate">{currentCar.location} • {currentCar.garage}</span>
+                      </span>
+                      <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                        {filteredDeck.length} restante{filteredDeck.length > 1 ? 's' : ''}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {currentCar.driveTimeFromLausanne && (
+                        <span className="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1">
+                          <Clock className="w-3 h-3" /> {currentCar.driveTimeFromLausanne}
+                        </span>
+                      )}
+                      {currentCar.sourcePortal && (
+                        <span className="px-2 py-0.5 rounded-lg bg-[#0B0F17] border border-slate-800 text-slate-400 text-[11px] inline-flex items-center gap-1">
+                          <Globe className="w-3 h-3" /> {currentCar.sourcePortal}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div
@@ -1012,18 +1245,31 @@ export default function App() {
               <div className="space-y-3">
                 {matches.map((car) => {
                   const isCompared = compareIds.includes(car.id);
+                  const isOutdated = car.status === 'outdated';
                   return (
                     <div
                       key={car.id}
-                      className="rounded-2xl bg-[#11151E] border border-slate-800 overflow-hidden"
+                      className={`rounded-2xl bg-[#11151E] border overflow-hidden ${
+                        isOutdated ? 'border-rose-500/40 opacity-80' : 'border-slate-800'
+                      }`}
                     >
                       <div className="p-4 flex items-start justify-between gap-3">
-                        <div>
-                          <div className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</div>
-                          <div className="font-extrabold text-white">{car.model}</div>
-                          <div className="text-xs text-slate-400 mt-1">
-                            {formatCHF(car.price)} • {formatKm(car.km)} • {car.power} ch • {car.location}
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</span>
+                            {isOutdated && (
+                              <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-black uppercase tracking-wide">
+                                Vendue / expirée
+                              </span>
+                            )}
                           </div>
+                          <div className="font-extrabold text-white mt-0.5">{car.model}</div>
+                          <div className="text-xs text-slate-400 mt-1">
+                            {formatCHF(car.price)} • {formatKm(car.km)} • {car.trunkLiters || 500} L • {car.driveTimeFromLausanne || car.location}
+                          </div>
+                          {isOutdated && car.outdatedReason && (
+                            <div className="text-[11px] text-rose-300/90 mt-1">{car.outdatedReason}</div>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -1075,7 +1321,9 @@ export default function App() {
                         <div className="font-bold text-white leading-snug">{c.model}</div>
                         <div className="text-sky-300 font-black">{formatCHF(c.price)}</div>
                         <div className="text-slate-400">{c.year} • {formatKm(c.km)}</div>
-                        <div className="text-slate-300">{c.power} ch • {c.engine}</div>
+                        <div className="text-slate-300">Coffre : {c.trunkLiters || 500} L • {c.drivetrain}</div>
+                        <div className="text-sky-300/90">{c.driveTimeFromLausanne || c.location}</div>
+                        <div className="text-slate-300">{c.power ? `${c.power} ch • ` : ''}{c.engine}</div>
                         <div className="font-bold text-emerald-400">Fiabilité : {c.reliability}/100</div>
                       </div>
                     ))}
@@ -1125,13 +1373,22 @@ export default function App() {
               myLikes.map((car) => (
                 <div
                   key={car.id}
-                  className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 flex items-center justify-between gap-3"
+                  className={`p-4 rounded-2xl bg-[#11151E] border flex items-center justify-between gap-3 ${
+                    car.status === 'outdated' ? 'border-rose-500/40 opacity-75' : 'border-slate-800'
+                  }`}
                 >
                   <div>
-                    <div className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-bold text-sky-400">{car.brand} • {car.year}</span>
+                      {car.status === 'outdated' && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-black uppercase">
+                          Vendue / expirée
+                        </span>
+                      )}
+                    </div>
                     <div className="font-bold text-white text-sm">{car.model}</div>
                     <div className="text-xs text-slate-400">
-                      {formatCHF(car.price)} • {formatKm(car.km)}
+                      {formatCHF(car.price)} • {formatKm(car.km)} • {car.trunkLiters || 500} L • {car.driveTimeFromLausanne || car.location}
                     </div>
                   </div>
                   <a
@@ -1151,23 +1408,130 @@ export default function App() {
         {/* TAB 4: VEILLE */}
         {tab === 'watch' && (
           <div className="space-y-5">
+            {/* DAILY AI SYNC PANEL */}
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-sky-500/35 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-white flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-sky-400" /> Veille IA quotidienne (07:00 Suisse)
+                  </h2>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Scanne les portails suisses via Gemini, extrait les photos et retire les annonces vendues.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleTriggerSyncNow}
+                  disabled={isSyncingNow || !user}
+                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
+                  <span>{isSyncingNow ? 'Recherche…' : 'Synchroniser'}</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center text-xs">
+                <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800">
+                  <div className="text-[10px] text-slate-400">Actives IA</div>
+                  <div className="font-black text-emerald-400 text-sm">
+                    {syncedListings.filter((c) => c.status !== 'outdated').length}
+                  </div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800">
+                  <div className="text-[10px] text-slate-400">Vendues / expirées</div>
+                  <div className="font-black text-rose-400 text-sm">
+                    {syncedListings.filter((c) => c.status === 'outdated').length}
+                  </div>
+                </div>
+                <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800">
+                  <div className="text-[10px] text-slate-400">Dernière maj</div>
+                  <div className="font-bold text-slate-200 text-[11px] mt-0.5">
+                    {formatSyncTime(syncStatus?.lastSyncAt)}
+                  </div>
+                </div>
+              </div>
+
+              {(syncError || syncStatus?.error) && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+                  {syncError || syncStatus?.error}
+                </div>
+              )}
+
+              <div className="pt-1 border-t border-slate-800/80">
+                <button
+                  type="button"
+                  onClick={() => setShowCriteriaEditor((s) => !s)}
+                  className="text-xs font-bold text-sky-400 hover:text-sky-300 flex items-center gap-1.5"
+                >
+                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                  <span>{showCriteriaEditor ? 'Masquer les critères IA' : 'Voir / modifier les critères IA'}</span>
+                </button>
+
+                {showCriteriaEditor && (
+                  <form onSubmit={handleSaveCriteria} className="mt-3 space-y-2.5 text-xs">
+                    <div className="grid grid-cols-2 gap-2 text-base sm:text-xs">
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Coffre min (L)</span>
+                        <input
+                          type="number"
+                          value={criteriaDraft.minTrunkLiters}
+                          onChange={(e) => setCriteriaDraft({ ...criteriaDraft, minTrunkLiters: e.target.value })}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Prix max (CHF)</span>
+                        <input
+                          type="number"
+                          value={criteriaDraft.maxPrice}
+                          onChange={(e) => setCriteriaDraft({ ...criteriaDraft, maxPrice: e.target.value })}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Km max</span>
+                        <input
+                          type="number"
+                          value={criteriaDraft.maxKm}
+                          onChange={(e) => setCriteriaDraft({ ...criteriaDraft, maxKm: e.target.value })}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                        />
+                      </label>
+                      <label className="space-y-1">
+                        <span className="text-[11px] text-slate-400">Année min</span>
+                        <input
+                          type="number"
+                          value={criteriaDraft.minYear}
+                          onChange={(e) => setCriteriaDraft({ ...criteriaDraft, minYear: e.target.value })}
+                          className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                        />
+                      </label>
+                    </div>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] text-slate-400">Qualité, marques & fiabilité moteur</span>
+                      <textarea
+                        rows={3}
+                        value={criteriaDraft.qualityNotes}
+                        onChange={(e) => setCriteriaDraft({ ...criteriaDraft, qualityNotes: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      {criteriaSaved ? 'Critères enregistrés ✓' : 'Enregistrer les critères pour la veille quotidienne'}
+                    </button>
+                  </form>
+                )}
+              </div>
+            </div>
+
             <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
-              <h2 className="text-sm font-extrabold text-white">Recherches pré-filtrées Suisse (&lt;35k CHF, 4x4, Break)</h2>
+              <h2 className="text-sm font-extrabold text-white">Portails suisses pré-filtrés (≥500 L, Essence, &lt;35k CHF)</h2>
               <div className="grid grid-cols-1 gap-2 text-xs">
-                {[
-                  {
-                    label: 'AutoScout24 — BMW 330i / 340i / 530i xDrive Touring',
-                    url: 'https://www.autoscout24.ch/fr/s/mk-bmw?bodyTypes=estate&driveTypes=all-wheel&fuelTypes=petrol&priceTo=35000&yearFrom=2019&mileageTo=110000',
-                  },
-                  {
-                    label: 'Comparis — Breaks 4x4 Essence Suisse < 35k',
-                    url: 'https://www.comparis.ch/carfinder/marktplatz/bmw/330?sort=1',
-                  },
-                  {
-                    label: 'AutoScout24 — Mercedes CLA 250 4MATIC Shooting Brake',
-                    url: 'https://www.autoscout24.ch/fr/s/mk-mercedes-benz/mo-cla-250?bodyTypes=estate&driveTypes=all-wheel&priceTo=35000&yearFrom=2019',
-                  },
-                ].map((link, idx) => (
+                {SWISS_PORTAL_LINKS.map((link, idx) => (
                   <a
                     key={idx}
                     href={link.url}
@@ -1196,11 +1560,14 @@ export default function App() {
                   className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 >
                   <option>BMW</option>
-                  <option>Mercedes-Benz</option>
                   <option>Audi</option>
                   <option>Volkswagen</option>
-                  <option>Volvo</option>
                   <option>Skoda</option>
+                  <option>Volvo</option>
+                  <option>Mercedes-Benz</option>
+                  <option>Mazda</option>
+                  <option>Lexus</option>
+                  <option>Autre</option>
                 </select>
                 <input
                   type="text"
@@ -1232,20 +1599,64 @@ export default function App() {
                   className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
                 <input
+                  type="number"
+                  placeholder="Coffre (L)"
+                  value={newCar.trunkLiters}
+                  onChange={(e) => setNewCar({ ...newCar, trunkLiters: e.target.value })}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                />
+                <select
+                  value={newCar.drivetrain}
+                  onChange={(e) => setNewCar({ ...newCar, drivetrain: e.target.value })}
+                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                >
+                  <option value="4x4">4x4</option>
+                  <option value="Traction">Traction (FWD)</option>
+                </select>
+                <input
                   type="text"
-                  placeholder="Lieu (ex. Lausanne VD)"
+                  placeholder="Lieu (ex. Berne BE)"
                   value={newCar.location}
                   onChange={(e) => setNewCar({ ...newCar, location: e.target.value })}
                   className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
                 />
               </div>
               <input
-                type="url"
-                placeholder="Lien direct AutoScout24 / Comparis (https://...)"
-                value={newCar.url}
-                onChange={(e) => setNewCar({ ...newCar, url: e.target.value })}
+                type="text"
+                placeholder="Trajet depuis Lausanne (ex. ~1h10 de Lausanne)"
+                value={newCar.driveTimeFromLausanne}
+                onChange={(e) => setNewCar({ ...newCar, driveTimeFromLausanne: e.target.value })}
                 className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
               />
+              <div className="flex gap-2">
+                <input
+                  type="url"
+                  placeholder="Lien direct annonce (AutoScout24, Comparis, Tutti…)"
+                  value={newCar.url}
+                  onChange={(e) => setNewCar({ ...newCar, url: e.target.value })}
+                  className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
+                />
+                {user && newCar.url.trim() && (
+                  <button
+                    type="button"
+                    disabled={previewFetching}
+                    onClick={async () => {
+                      setPreviewFetching(true);
+                      const res = await fetchListingPreviewImage(newCar.url);
+                      if (res.image) setNewCar((prev) => ({ ...prev, image: res.image }));
+                      setPreviewFetching(false);
+                    }}
+                    className="px-3 py-2.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 text-xs font-bold shrink-0"
+                  >
+                    {previewFetching ? '…' : 'Photo'}
+                  </button>
+                )}
+              </div>
+              {newCar.image && (
+                <div className="rounded-xl overflow-hidden border border-emerald-500/40 h-28 bg-[#0B0F17]">
+                  <img src={newCar.image} alt="Aperçu" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                </div>
+              )}
               <button
                 type="submit"
                 className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider transition"
@@ -1455,6 +1866,31 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+
+            {user && photoModalCar.url && (
+              <button
+                type="button"
+                disabled={photoSaving || previewFetching}
+                onClick={async () => {
+                  setPreviewFetching(true);
+                  setPhotoError('');
+                  const res = await fetchListingPreviewImage(photoModalCar.url);
+                  if (res.image) {
+                    setPhotoSaving(true);
+                    await saveCarPhoto(photoModalCar.id, res.image);
+                    setPhotoSaving(false);
+                    setPhotoModalCar(null);
+                  } else if (res.error) {
+                    setPhotoError(res.error);
+                  }
+                  setPreviewFetching(false);
+                }}
+                className="w-full py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 text-xs font-bold flex items-center justify-center gap-2 transition"
+              >
+                <Globe className="w-4 h-4" />
+                <span>{previewFetching ? 'Extraction en cours…' : 'Extraire la vraie photo depuis l’annonce'}</span>
+              </button>
+            )}
 
             <label className="block w-full p-4 rounded-2xl border-2 border-dashed border-sky-500/40 bg-sky-500/10 text-center cursor-pointer hover:bg-sky-500/15 transition">
               <Upload className="w-6 h-6 text-sky-400 mx-auto mb-1.5" />
