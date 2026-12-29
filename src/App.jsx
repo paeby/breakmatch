@@ -13,7 +13,7 @@ import {
 } from 'firebase/auth';
 import { db, auth, googleProvider, isFirebaseConfigured } from './firebase';
 import { INITIAL_CARS, DEFAULT_CHECKLIST, SWISS_PORTAL_LINKS } from './data/cars';
-import { DEFAULT_CRITERIA } from '../lib/criteria';
+import { CRITERIA_VERSION, DEFAULT_CRITERIA } from '../lib/criteria';
 import BrandLogo from './components/BrandLogo';
 import CarIllustration from './components/CarIllustration';
 
@@ -366,11 +366,11 @@ export default function App() {
       (snap) => {
         if (snap.exists()) {
           const raw = snap.data() || {};
-          const migrated =
-            !raw.userEdited && Number(raw.minTrunkLiters) === 500
-              ? { minTrunkLiters: DEFAULT_CRITERIA.minTrunkLiters }
-              : {};
-          const merged = { ...DEFAULT_CRITERIA, ...raw, ...migrated };
+          const shouldMigrate =
+            !raw.userEdited && Number(raw.criteriaVersion || 0) < CRITERIA_VERSION;
+          const merged = shouldMigrate
+            ? { ...DEFAULT_CRITERIA }
+            : { ...DEFAULT_CRITERIA, ...raw };
           setCriteria(merged);
           setCriteriaDraft(merged);
         }

@@ -1,14 +1,18 @@
 export const SWISS_PORTAL_LINKS = [
   {
-    label: 'AutoScout24.ch — Occasions Suisse (2019+, ≤ 110k km, ≤ 35k CHF)',
-    url: 'https://www.autoscout24.ch/fr/s?firstRegistrationYearFrom=2019&mileageTo=110000&priceTo=35000',
+    label: 'AutoScout24.ch — BMW Série 3 Essence (2019+, ≤ 110k km, ≤ 35k)',
+    url: 'https://www.autoscout24.ch/fr/s/mk-bmw/mo-3er/ft-petrol?firstRegistrationYearFrom=2019&mileageTo=110000&priceTo=35000',
   },
   {
-    label: 'Comparis.ch — Carfinder Suisse (comparateur multi-portails)',
+    label: 'AutoScout24.ch — BMW Série 5 Essence (2019+, ≤ 110k km, ≤ 35k)',
+    url: 'https://www.autoscout24.ch/fr/s/mk-bmw/mo-5er/ft-petrol?firstRegistrationYearFrom=2019&mileageTo=110000&priceTo=35000',
+  },
+  {
+    label: 'Comparis.ch — Carfinder BMW Série 3 & 5 Suisse',
     url: 'https://fr.comparis.ch/carfinder',
   },
   {
-    label: 'Autolina.ch — Occasions Suisse (garages & particuliers)',
+    label: 'Autolina.ch — BMW Occasions Suisse',
     url: 'https://www.autolina.ch/fr',
   },
   {
@@ -20,11 +24,7 @@ export const SWISS_PORTAL_LINKS = [
     url: 'https://www.anibis.ch/fr/c/v%C3%A9hicules-voitures--60',
   },
   {
-    label: 'AMAG.ch — Occasions certifiées (Audi, VW, Skoda)',
-    url: 'https://www.amag.ch/fr/occasion/vehicules',
-  },
-  {
-    label: 'Emil Frey — Occasions Suisse (BMW, Volvo, etc.)',
+    label: 'Emil Frey — Occasions BMW Suisse',
     url: 'https://www.emilfrey.ch/fr',
   },
 ];
