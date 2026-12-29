@@ -3,7 +3,7 @@ import {
   Heart, X, ExternalLink, Camera, Upload, Link2, Flame, ShieldCheck,
   AlertTriangle, Gauge, MapPin, Plus, CheckSquare, Square, SlidersHorizontal,
   Sparkles, User, RotateCcw, Copy, Check, Wifi, WifiOff, ArrowLeftRight,
-  Trash2, LogOut, Lock, RefreshCw, Clock, Package, Globe, Save, Mail
+  Trash2, LogOut, Lock, RefreshCw, Clock, Package, Globe, Save, Mail, Ban
 } from 'lucide-react';
 import {
   collection, doc, onSnapshot, setDoc, deleteDoc
@@ -765,6 +765,34 @@ export default function App() {
     }
   };
 
+  const markCarSold = async (car) => {
+    if (!car) return;
+    if (!window.confirm(`Marquer "${car.brand} ${car.model}" comme vendue / expirée pour vous deux ?`)) {
+      return;
+    }
+    const patch = {
+      status: 'outdated',
+      outdatedAt: Date.now(),
+      outdatedReason: `Signalée vendue par ${role === 'moi' ? 'Moi' : 'Mon copain'}`,
+    };
+    const isCustom = String(car.id || '').startsWith('custom-');
+    if (isCustom) {
+      const next = customCars.map((c) => (c.id === car.id ? { ...c, ...patch } : c));
+      setCustomCars(next);
+      if (isFirebaseConfigured && db && user) {
+        await setDoc(doc(db, 'rooms', roomCode, 'customCars', car.id), patch, { merge: true });
+      } else {
+        localStorage.setItem(`${STORAGE_KEYS.localCars}_${roomCode}`, JSON.stringify(next));
+      }
+    } else {
+      setSyncedListings((prev) => prev.map((c) => (c.id === car.id ? { ...c, ...patch } : c)));
+      if (isFirebaseConfigured && db && user) {
+        await setDoc(doc(db, 'rooms', roomCode, 'listings', car.id), patch, { merge: true });
+      }
+    }
+    setDragX(0);
+  };
+
   const toggleCompare = (id) => {
     setCompareIds((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : prev.length < 2 ? [...prev, id] : [prev[1], id]
@@ -1170,16 +1198,30 @@ export default function App() {
                 />
 
                 <div className="p-4 space-y-3.5">
-                  <a
-                    href={currentCar.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="w-full py-2.5 px-4 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-sm flex items-center justify-center gap-2 transition"
-                  >
-                    <ExternalLink className="w-4 h-4" />
-                    <span>Voir l’annonce ({currentCar.sourcePortal || 'site'}) ↗</span>
-                  </a>
+                  <div className="flex gap-2">
+                    <a
+                      href={currentCar.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex-1 py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-sm flex items-center justify-center gap-2 transition"
+                    >
+                      <ExternalLink className="w-4 h-4 shrink-0" />
+                      <span className="truncate">Voir l’annonce ({currentCar.sourcePortal || 'site'}) ↗</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        markCarSold(currentCar);
+                      }}
+                      title="Signaler cette annonce comme vendue / expirée"
+                      className="px-3 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                    >
+                      <Ban className="w-3.5 h-3.5" />
+                      <span>Vendue</span>
+                    </button>
+                  </div>
 
                   <div className="grid grid-cols-4 gap-1.5 text-center">
                     <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
@@ -1219,6 +1261,11 @@ export default function App() {
                       {currentCar.sourcePortal && (
                         <span className="px-2 py-0.5 rounded-lg bg-[#0B0F17] border border-slate-800 text-slate-400 text-[11px] inline-flex items-center gap-1">
                           <Globe className="w-3 h-3" /> {currentCar.sourcePortal}
+                        </span>
+                      )}
+                      {currentCar.sourceType === 'email-alert' && (
+                        <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1">
+                          <Mail className="w-3 h-3" /> Alerte directe
                         </span>
                       )}
                     </div>
@@ -1371,6 +1418,15 @@ export default function App() {
                         >
                           <Camera className="w-3.5 h-3.5" /> Photo
                         </button>
+                        {!isOutdated && (
+                          <button
+                            type="button"
+                            onClick={() => markCarSold(car)}
+                            className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs font-bold flex items-center gap-1.5"
+                          >
+                            <Ban className="w-3.5 h-3.5" /> Vendue
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
