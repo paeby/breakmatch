@@ -193,6 +193,8 @@ export default function App() {
   const [criteriaSaved, setCriteriaSaved] = useState(false);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [isAuditing, setIsAuditing] = useState(false);
+  const [auditSummary, setAuditSummary] = useState('');
   const [emailPasteText, setEmailPasteText] = useState('');
   const [showEmailPaste, setShowEmailPaste] = useState(false);
   const [isIngestingEmail, setIsIngestingEmail] = useState(false);
@@ -437,6 +439,35 @@ export default function App() {
       setSyncError(err.message || 'Impossible de lancer la synchronisation.');
     } finally {
       setIsSyncingNow(false);
+    }
+  };
+
+  const handleAuditListings = async () => {
+    if (!user || isAuditing) return;
+    setIsAuditing(true);
+    setSyncError('');
+    setAuditSummary('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/audit-listings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ roomCode }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+      setAuditSummary(
+        `Vérifié ${data.checked} annonce(s) : ${data.kept} conservée(s), ${data.deletedInvalid} supprimée(s), ${data.markedOutdated} marquée(s) vendue(s).`
+      );
+    } catch (err) {
+      setSyncError(err.message || 'Erreur lors de la vérification des liens.');
+    } finally {
+      setIsAuditing(false);
     }
   };
 
@@ -1459,15 +1490,26 @@ export default function App() {
                     Scanne les portails suisses via Gemini, extrait les photos et retire les annonces vendues.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleTriggerSyncNow}
-                  disabled={isSyncingNow || !user}
-                  className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
-                  <span>{isSyncingNow ? 'Recherche…' : 'Synchroniser'}</span>
-                </button>
+                <div className="flex flex-col gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleTriggerSyncNow}
+                    disabled={isSyncingNow || isAuditing || !user}
+                    className="px-3 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
+                    <span>{isSyncingNow ? 'Recherche…' : 'Synchroniser'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAuditListings}
+                    disabled={isAuditing || isSyncingNow || !user}
+                    className="px-3 py-1.5 rounded-xl bg-[#0B0F17] hover:bg-slate-800 border border-slate-700 disabled:opacity-50 text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{isAuditing ? 'Vérification…' : 'Nettoyer liens'}</span>
+                  </button>
+                </div>
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -1490,6 +1532,12 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {auditSummary && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+                  {auditSummary}
+                </div>
+              )}
 
               {(syncError || syncStatus?.error) && (
                 <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
