@@ -184,5 +184,5 @@ export const DEFAULT_CHECKLIST = [
   'Inspection carrosserie / grêle / historique sans accident',
   'Test climatisation, caméra 360°, CarPlay & toit ouvrant',
   'Garantie garage écrite (min. 12 mois moteur/boîte/pont)',
-  'Vérification volume réel du coffre (≥ 500 L) & rappels constructeur'
+  'Vérification volume réel du coffre (≥ 470 L) & rappels constructeur'
 ];

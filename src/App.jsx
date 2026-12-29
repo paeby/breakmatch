@@ -207,7 +207,7 @@ export default function App() {
   const [showFilters, setShowFilters] = useState(false);
   const [brandFilter, setBrandFilter] = useState('ALL');
   const [drivetrainFilter, setDrivetrainFilter] = useState('ALL');
-  const [minTrunk, setMinTrunk] = useState(500);
+  const [minTrunk, setMinTrunk] = useState(470);
   const [maxPrice, setMaxPrice] = useState(35000);
   const [maxKm, setMaxKm] = useState(110000);
   const [onlyReliable, setOnlyReliable] = useState(false);
@@ -235,7 +235,7 @@ export default function App() {
     price: 29900,
     km: 75000,
     power: 258,
-    trunkLiters: 500,
+    trunkLiters: 470,
     engine: 'B48 2.0T Essence',
     drivetrain: '4x4',
     colorName: 'Noir / Gris',
@@ -360,7 +360,12 @@ export default function App() {
       doc(db, 'rooms', roomCode, 'meta', 'criteria'),
       (snap) => {
         if (snap.exists()) {
-          const merged = { ...DEFAULT_CRITERIA, ...(snap.data() || {}) };
+          const raw = snap.data() || {};
+          const migrated =
+            !raw.userEdited && Number(raw.minTrunkLiters) === 500
+              ? { minTrunkLiters: DEFAULT_CRITERIA.minTrunkLiters }
+              : {};
+          const merged = { ...DEFAULT_CRITERIA, ...raw, ...migrated };
           setCriteria(merged);
           setCriteriaDraft(merged);
         }
@@ -475,12 +480,13 @@ export default function App() {
     e.preventDefault();
     const next = {
       ...criteria,
-      minTrunkLiters: Math.max(300, Number(criteriaDraft.minTrunkLiters) || 500),
+      minTrunkLiters: Math.max(300, Number(criteriaDraft.minTrunkLiters) || 470),
       maxPrice: Math.max(5000, Number(criteriaDraft.maxPrice) || 35000),
       maxKm: Math.max(10000, Number(criteriaDraft.maxKm) || 110000),
       minYear: Math.max(2010, Number(criteriaDraft.minYear) || 2019),
       originCity: String(criteriaDraft.originCity || 'Lausanne').trim() || 'Lausanne',
       qualityNotes: String(criteriaDraft.qualityNotes || DEFAULT_CRITERIA.qualityNotes).trim(),
+      userEdited: true,
       updatedAt: Date.now(),
     };
     setCriteria(next);
@@ -589,7 +595,7 @@ export default function App() {
       if (drivetrainFilter === 'traction' && !/traction|fwd|avant/i.test(car.drivetrain || '')) {
         return false;
       }
-      if ((car.trunkLiters || 500) < minTrunk) return false;
+      if ((car.trunkLiters || 470) < minTrunk) return false;
       if (car.price > maxPrice) return false;
       if (car.km > maxKm) return false;
       if (onlyReliable && car.reliability < 88) return false;
@@ -1125,9 +1131,9 @@ export default function App() {
                   </div>
                   <input
                     type="range"
-                    min={450}
+                    min={400}
                     max={650}
-                    step={25}
+                    step={10}
                     value={minTrunk}
                     onChange={(e) => setMinTrunk(Number(e.target.value))}
                     className="w-full accent-sky-500"
@@ -1680,7 +1686,7 @@ export default function App() {
                     <Mail className="w-4 h-4 text-emerald-400" /> Alertes Email Portails (AutoScout24 / Comparis)
                   </h2>
                   <p className="text-[11px] text-slate-400 mt-0.5">
-                    Importe automatiquement vos alertes Gmail officielles (100% des nouvelles annonces + photos) et filtre coffre ≥ 500 L &amp; moteur fiable.
+                    Importe automatiquement vos alertes Gmail officielles (100% des nouvelles annonces + photos) et filtre coffre ≥ 470 L &amp; moteur fiable.
                   </p>
                 </div>
               </div>
@@ -1737,7 +1743,7 @@ export default function App() {
             </div>
 
             <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
-              <h2 className="text-sm font-extrabold text-white">Portails suisses pré-filtrés (≥500 L, Essence, &lt;35k CHF)</h2>
+              <h2 className="text-sm font-extrabold text-white">Portails suisses pré-filtrés (≥470 L, Essence, &lt;35k CHF)</h2>
               <div className="grid grid-cols-1 gap-2 text-xs">
                 {SWISS_PORTAL_LINKS.map((link, idx) => (
                   <a
