@@ -1,13 +1,13 @@
 import React from 'react';
 
-export default function CarIllustration({ colorHex = '#1D4ED8', brand = 'BMW', colorName = '' }) {
+export default function CarIllustration({ colorHex = '#1D4ED8' }) {
   return (
-    <div className="relative w-full h-full flex flex-col items-center justify-center bg-gradient-to-b from-[#111827] via-[#0B0F19] to-[#080A0F] overflow-hidden select-none">
+    <div className="relative w-full h-full flex flex-col items-center justify-center pb-8 bg-gradient-to-b from-[#111827] via-[#0B0F19] to-[#080A0F] overflow-hidden select-none">
       <div
         className="absolute -top-12 w-72 h-40 rounded-full blur-3xl opacity-35"
         style={{ backgroundColor: colorHex }}
       />
-      <svg viewBox="0 0 420 180" className="w-[88%] max-w-[360px] drop-shadow-[0_18px_22px_rgba(0,0,0,0.85)] z-10">
+      <svg viewBox="0 0 420 180" className="w-[84%] max-w-[330px] drop-shadow-[0_18px_22px_rgba(0,0,0,0.85)] z-10">
         <defs>
           <linearGradient id={`body-${colorHex.replace('#', '')}`} x1="0" y1="0" x2="1" y2="1">
             <stop offset="0%" stopColor={colorHex} />
@@ -46,10 +46,6 @@ export default function CarIllustration({ colorHex = '#1D4ED8', brand = 'BMW', c
           </g>
         ))}
       </svg>
-      <div className="mt-1 flex items-center gap-2 text-[11px] uppercase tracking-widest text-slate-400">
-        <span className="inline-block w-2.5 h-2.5 rounded-full border border-white/30" style={{ backgroundColor: colorHex }} />
-        <span>{brand} • {colorName || 'Silhouette'}</span>
-      </div>
     </div>
   );
 }

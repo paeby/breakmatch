@@ -42,6 +42,10 @@ function formatKm(n) {
   return `${Number(n || 0).toLocaleString('fr-CH').replace(/\s/g, "'")} km`;
 }
 
+function formatNumberCH(n) {
+  return Number(n || 0).toLocaleString('fr-CH').replace(/\s/g, "'");
+}
+
 function formatSyncTime(ts) {
   if (!ts) return 'Jamais';
   try {
@@ -102,7 +106,7 @@ function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
   const showPhoto = Boolean(effectivePhoto && !imgFailed);
 
   return (
-    <div className="relative w-full h-56 sm:h-64 bg-[#0B0F17] overflow-hidden border-b border-slate-800/80">
+    <div className="relative w-full h-48 sm:h-60 bg-[#0B0F17] overflow-hidden border-b border-slate-800/80">
       {showPhoto ? (
         <img
           src={effectivePhoto}
@@ -112,26 +116,26 @@ function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
           className="w-full h-full object-cover"
         />
       ) : (
-        <CarIllustration colorHex={car.colorHex} brand={car.brand} colorName={car.colorName} />
+        <CarIllustration colorHex={car.colorHex} />
       )}
 
-      <div className="absolute inset-x-0 top-0 p-3 flex items-start justify-between gap-2 bg-gradient-to-b from-black/80 via-black/30 to-transparent">
-        <div className="flex flex-wrap gap-1.5">
-          <span className="px-2.5 py-1 rounded-full text-[11px] font-bold tracking-wide bg-black/75 border border-white/15 text-white backdrop-blur-md">
+      <div className="absolute inset-x-0 top-0 p-2.5 flex items-center justify-between gap-1.5 bg-gradient-to-b from-black/80 via-black/30 to-transparent">
+        <div className="flex flex-wrap items-center gap-1 min-w-0">
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold tracking-wide bg-black/75 border border-white/15 text-white backdrop-blur-md">
             {car.year} • {car.drivetrain}
           </span>
           {car.trunkLiters && (
-            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-sky-500/20 border border-sky-400/40 text-sky-200 backdrop-blur-md flex items-center gap-1">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/20 border border-sky-400/40 text-sky-200 backdrop-blur-md inline-flex items-center gap-1">
               <Package className="w-3 h-3" /> {car.trunkLiters} L
             </span>
           )}
           {car.reliability >= 90 ? (
-            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 backdrop-blur-md flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5" /> {car.reliability}/100
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 backdrop-blur-md inline-flex items-center gap-1">
+              <ShieldCheck className="w-3 h-3" /> {car.reliability}
             </span>
           ) : (
-            <span className="px-2 py-1 rounded-full text-[11px] font-bold bg-amber-500/20 border border-amber-400/40 text-amber-300 backdrop-blur-md flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5" /> {car.reliability}/100
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 border border-amber-400/40 text-amber-300 backdrop-blur-md inline-flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3" /> {car.reliability}
             </span>
           )}
         </div>
@@ -142,20 +146,20 @@ function CarMedia({ car, customPhoto, onOpenPhotoModal }) {
             e.stopPropagation();
             onOpenPhotoModal(car);
           }}
-          className="px-2.5 py-1.5 rounded-xl bg-black/75 hover:bg-black text-xs font-semibold text-sky-300 border border-sky-400/40 backdrop-blur-md flex items-center gap-1.5 transition"
+          className="px-2.5 py-1 rounded-xl bg-black/75 hover:bg-black text-[11px] font-semibold text-sky-300 border border-sky-400/40 backdrop-blur-md flex items-center gap-1 shrink-0 transition"
         >
           <Camera className="w-3.5 h-3.5" />
-          <span>{showPhoto ? 'Changer photo' : 'Mettre vraie photo'}</span>
+          <span>Photo</span>
         </button>
       </div>
 
-      <div className="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between bg-gradient-to-t from-[#0B0F17] via-black/40 to-transparent">
-        <div>
-          <span className="text-xs font-semibold uppercase tracking-wider text-sky-400">{car.brand}</span>
-          <h3 className="text-lg font-extrabold text-white leading-tight drop-shadow">{car.model}</h3>
+      <div className="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between gap-2 bg-gradient-to-t from-[#0B0F17] via-[#0B0F17]/75 to-transparent">
+        <div className="min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-sky-400">{car.brand}</span>
+          <h3 className="text-base sm:text-lg font-extrabold text-white leading-snug line-clamp-2 drop-shadow">{car.model}</h3>
         </div>
-        <div className="text-right shrink-0 ml-2">
-          <div className="px-3 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-white font-black text-base backdrop-blur-md">
+        <div className="text-right shrink-0">
+          <div className="px-2.5 py-1 rounded-xl bg-sky-500/20 border border-sky-400/40 text-white font-black text-sm sm:text-base backdrop-blur-md">
             {formatCHF(car.price)}
           </div>
         </div>
@@ -215,6 +219,7 @@ export default function App() {
   // Swipe drag state
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [expandNote, setExpandNote] = useState(false);
   const dragStartRef = useRef(null);
 
   // Modals
@@ -617,6 +622,10 @@ export default function App() {
   );
 
   const currentCar = filteredDeck[0] || null;
+
+  useEffect(() => {
+    setExpandNote(false);
+  }, [currentCar?.id]);
 
   const handleStartEngine = (e) => {
     e.preventDefault();
@@ -1203,17 +1212,17 @@ export default function App() {
                   }}
                 />
 
-                <div className="p-4 space-y-3.5">
+                <div className="p-3 space-y-2.5">
                   <div className="flex gap-2">
                     <a
                       href={currentCar.url}
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={(e) => e.stopPropagation()}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-sm flex items-center justify-center gap-2 transition"
+                      className="flex-1 min-w-0 py-2 px-3 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-300 font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 transition"
                     >
-                      <ExternalLink className="w-4 h-4 shrink-0" />
-                      <span className="truncate">Voir l’annonce ({currentCar.sourcePortal || 'site'}) ↗</span>
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Voir l’annonce ↗</span>
                     </a>
                     <button
                       type="button"
@@ -1222,7 +1231,7 @@ export default function App() {
                         markCarSold(currentCar);
                       }}
                       title="Signaler cette annonce comme vendue / expirée"
-                      className="px-3 py-2.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                      className="px-2.5 py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-bold flex items-center gap-1 shrink-0 transition"
                     >
                       <Ban className="w-3.5 h-3.5" />
                       <span>Vendue</span>
@@ -1230,32 +1239,32 @@ export default function App() {
                   </div>
 
                   <div className="grid grid-cols-4 gap-1.5 text-center">
-                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
-                      <div className="text-[10px] uppercase text-slate-400">Km</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{formatKm(currentCar.km)}</div>
+                    <div className="py-1.5 px-1 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[9px] uppercase text-slate-400">Km</div>
+                      <div className="text-[11px] font-extrabold text-white mt-0.5 tabular-nums">{formatNumberCH(currentCar.km)}</div>
                     </div>
-                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
-                      <div className="text-[10px] uppercase text-slate-400">Coffre</div>
-                      <div className="text-xs font-extrabold text-sky-300 mt-0.5">{currentCar.trunkLiters || 500} L</div>
+                    <div className="py-1.5 px-1 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[9px] uppercase text-slate-400">Coffre</div>
+                      <div className="text-[11px] font-extrabold text-sky-300 mt-0.5">{currentCar.trunkLiters || 470} L</div>
                     </div>
-                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
-                      <div className="text-[10px] uppercase text-slate-400">Puissance</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5">{currentCar.power ? `${currentCar.power} ch` : '—'}</div>
+                    <div className="py-1.5 px-1 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[9px] uppercase text-slate-400">Puiss.</div>
+                      <div className="text-[11px] font-extrabold text-white mt-0.5">{currentCar.power ? `${currentCar.power} ch` : '—'}</div>
                     </div>
-                    <div className="p-2 rounded-xl bg-[#0B0F17] border border-slate-800/80">
-                      <div className="text-[10px] uppercase text-slate-400">Moteur</div>
-                      <div className="text-xs font-extrabold text-white mt-0.5 truncate">{(currentCar.engine || 'Essence').split(' ')[0]}</div>
+                    <div className="py-1.5 px-1 rounded-xl bg-[#0B0F17] border border-slate-800/80">
+                      <div className="text-[9px] uppercase text-slate-400">Moteur</div>
+                      <div className="text-[11px] font-extrabold text-white mt-0.5 truncate">{(currentCar.engine || 'Essence').split(' ')[0]}</div>
                     </div>
                   </div>
 
-                  <div className="space-y-1.5 text-xs text-slate-400">
+                  <div className="space-y-1 text-xs text-slate-400">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="flex items-center gap-1.5 min-w-0 truncate">
+                      <span className="flex items-center gap-1 min-w-0 truncate">
                         <MapPin className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                         <span className="truncate">{currentCar.location} • {currentCar.garage}</span>
                       </span>
-                      <span className="font-mono text-[11px] text-slate-500 shrink-0">
-                        {filteredDeck.length} restante{filteredDeck.length > 1 ? 's' : ''}
+                      <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                        {filteredDeck.length} rest.
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
@@ -1271,36 +1280,45 @@ export default function App() {
                       )}
                       {currentCar.sourceType === 'email-alert' && (
                         <span className="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1">
-                          <Mail className="w-3 h-3" /> Alerte directe
+                          <Mail className="w-3 h-3" /> Alerte
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <div
-                    className={`p-3 rounded-xl border text-xs leading-relaxed ${
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setExpandNote((s) => !s);
+                    }}
+                    className={`w-full text-left p-2.5 rounded-xl border text-[11px] leading-snug ${
                       currentCar.reliability >= 88
                         ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-200'
                         : 'bg-amber-500/10 border-amber-500/30 text-amber-200'
                     }`}
                   >
-                    <div className="font-bold flex items-center gap-1.5 mb-0.5">
-                      <Gauge className="w-3.5 h-3.5" />
-                      Indice Fiabilité : {currentCar.reliability}/100 ({currentCar.engine})
-                    </div>
-                    {currentCar.reliabilityNote}
-                  </div>
-
-                  <div className="flex flex-wrap gap-1.5">
-                    {(currentCar.highlights || []).map((h, i) => (
-                      <span
-                        key={i}
-                        className="px-2.5 py-1 rounded-lg bg-[#0B0F17] border border-slate-800 text-[11px] text-slate-300"
-                      >
-                        {h}
+                    <div className="font-bold flex items-center gap-1.5 mb-0.5 min-w-0">
+                      <Gauge className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">
+                        Fiabilité {currentCar.reliability}/100 • {currentCar.engine}
                       </span>
-                    ))}
-                  </div>
+                    </div>
+                    <p className={expandNote ? '' : 'line-clamp-2'}>{currentCar.reliabilityNote}</p>
+                  </button>
+
+                  {(currentCar.highlights || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {(currentCar.highlights || []).slice(0, 3).map((h, i) => (
+                        <span
+                          key={i}
+                          className="px-2 py-0.5 rounded-lg bg-[#0B0F17] border border-slate-800 text-[10px] text-slate-300"
+                        >
+                          {h}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
             ) : (
@@ -1321,22 +1339,22 @@ export default function App() {
             )}
 
             {currentCar && (
-              <div className="flex items-center justify-center gap-8 pt-1">
+              <div className="flex items-center justify-center gap-8 pt-0.5">
                 <button
                   type="button"
                   onClick={() => castVote(currentCar, 'nope')}
                   aria-label="Passer"
-                  className="w-16 h-16 rounded-full bg-[#11151E] border-2 border-rose-500/60 text-rose-400 hover:bg-rose-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
+                  className="w-14 h-14 rounded-full bg-[#11151E] border-2 border-rose-500/60 text-rose-400 hover:bg-rose-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
                 >
-                  <X className="w-8 h-8" />
+                  <X className="w-7 h-7" />
                 </button>
                 <button
                   type="button"
                   onClick={() => castVote(currentCar, 'like')}
                   aria-label="Liker"
-                  className="w-16 h-16 rounded-full bg-[#11151E] border-2 border-sky-400/80 text-sky-400 hover:bg-sky-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
+                  className="w-14 h-14 rounded-full bg-[#11151E] border-2 border-sky-400/80 text-sky-400 hover:bg-sky-500/20 flex items-center justify-center shadow-lg active:scale-90 transition"
                 >
-                  <Heart className="w-8 h-8 fill-sky-400/20" />
+                  <Heart className="w-7 h-7 fill-sky-400/20" />
                 </button>
               </div>
             )}
