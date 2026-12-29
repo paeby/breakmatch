@@ -31,6 +31,11 @@
   -webkit-user-select: none;
 }
 
+.ios-no-callout a {
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+}
+
 .m-stripe {
   background: linear-gradient(90deg, #009ADA 0%, #009ADA 33.3%, #1C3F94 33.3%, #1C3F94 66.6%, #E21A2C 66.6%, #E21A2C 100%);
 }
