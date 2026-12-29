@@ -3,7 +3,7 @@ import {
   Heart, X, ExternalLink, Camera, Upload, Link2, Flame, ShieldCheck,
   AlertTriangle, Gauge, MapPin, Plus, CheckSquare, Square, SlidersHorizontal,
   Sparkles, User, RotateCcw, Copy, Check, Wifi, WifiOff, ArrowLeftRight,
-  Trash2, LogOut, Lock, RefreshCw, Clock, Package, Globe, Save
+  Trash2, LogOut, Lock, RefreshCw, Clock, Package, Globe, Save, Mail
 } from 'lucide-react';
 import {
   collection, doc, onSnapshot, setDoc, deleteDoc
@@ -193,6 +193,11 @@ export default function App() {
   const [criteriaSaved, setCriteriaSaved] = useState(false);
   const [isSyncingNow, setIsSyncingNow] = useState(false);
   const [syncError, setSyncError] = useState('');
+  const [emailPasteText, setEmailPasteText] = useState('');
+  const [showEmailPaste, setShowEmailPaste] = useState(false);
+  const [isIngestingEmail, setIsIngestingEmail] = useState(false);
+  const [emailIngestMsg, setEmailIngestMsg] = useState('');
+  const [emailIngestError, setEmailIngestError] = useState('');
   const [checklist, setChecklist] = useState({});
   const [syncOnline, setSyncOnline] = useState(false);
 
@@ -453,6 +458,41 @@ export default function App() {
     }
     setCriteriaSaved(true);
     setTimeout(() => setCriteriaSaved(false), 2000);
+  };
+
+  const handleManualEmailIngest = async (e) => {
+    e.preventDefault();
+    if (!user || !emailPasteText.trim() || isIngestingEmail) return;
+    setIsIngestingEmail(true);
+    setEmailIngestError('');
+    setEmailIngestMsg('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/ingest-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          subject: 'Import manuel depuis BreakMatch',
+          text: emailPasteText.trim(),
+          roomCode,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+      setEmailIngestMsg(
+        `Import terminé : ${data.addedCount || 0} nouvelle(s), ${data.updatedCount || 0} mise(s) à jour, ${data.skippedCount || 0} filtrée(s).`
+      );
+      setEmailPasteText('');
+    } catch (err) {
+      setEmailIngestError(err.message || 'Impossible d’importer cet email.');
+    } finally {
+      setIsIngestingEmail(false);
+    }
   };
 
   const fetchListingPreviewImage = async (targetUrl) => {
@@ -1526,6 +1566,70 @@ export default function App() {
                   </form>
                 )}
               </div>
+            </div>
+
+            {/* EMAIL ALERT AUTO-IMPORT PANEL */}
+            <div className="p-4 rounded-2xl bg-[#11151E] border border-emerald-500/30 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-extrabold text-white flex items-center gap-1.5">
+                    <Mail className="w-4 h-4 text-emerald-400" /> Alertes Email Portails (AutoScout24 / Comparis)
+                  </h2>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    Importe automatiquement vos alertes Gmail officielles (100% des nouvelles annonces + photos) et filtre coffre ≥ 500 L &amp; moteur fiable.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs p-2.5 rounded-xl bg-[#0B0F17] border border-slate-800">
+                <span className="text-slate-400">Dernier import email</span>
+                <span className="font-bold text-slate-200">
+                  {syncStatus?.lastEmailIngestAt
+                    ? `${formatSyncTime(syncStatus.lastEmailIngestAt)} (+${syncStatus.lastEmailAddedCount || 0})`
+                    : 'En attente de la 1re alerte'}
+                </span>
+              </div>
+
+              {(emailIngestError || syncStatus?.lastEmailError) && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+                  {emailIngestError || syncStatus?.lastEmailError}
+                </div>
+              )}
+
+              {emailIngestMsg && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+                  {emailIngestMsg}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowEmailPaste((s) => !s)}
+                className="text-xs font-bold text-emerald-400 hover:text-emerald-300 flex items-center gap-1.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{showEmailPaste ? 'Masquer l’import manuel' : 'Coller un email d’alerte manuellement'}</span>
+              </button>
+
+              {showEmailPaste && (
+                <form onSubmit={handleManualEmailIngest} className="space-y-2">
+                  <textarea
+                    rows={4}
+                    required
+                    placeholder="Collez ici le texte + les liens d’un email d’alerte AutoScout24 / Comparis / Autolina…"
+                    value={emailPasteText}
+                    onChange={(e) => setEmailPasteText(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isIngestingEmail || !user}
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-bold text-xs"
+                  >
+                    {isIngestingEmail ? 'Analyse & import en cours…' : 'Extraire & ajouter au deck'}
+                  </button>
+                </form>
+              )}
             </div>
 
             <div className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3">
