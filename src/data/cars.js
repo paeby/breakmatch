@@ -1,27 +1,31 @@
 export const SWISS_PORTAL_LINKS = [
   {
-    label: 'AutoScout24.ch — Essence 4x4 / Traction, 2019+, < 35k CHF',
-    url: 'https://www.autoscout24.ch/fr/s?bodyTypes=estate,suv&fuelTypes=petrol&priceTo=35000&yearFrom=2019&mileageTo=110000',
+    label: 'AutoScout24.ch — Occasions Suisse (2019+, ≤ 110k km, ≤ 35k CHF)',
+    url: 'https://www.autoscout24.ch/fr/s?firstRegistrationYearFrom=2019&mileageTo=110000&priceTo=35000',
   },
   {
-    label: 'Comparis.ch — Breaks & familiales Essence Suisse < 35k',
-    url: 'https://www.comparis.ch/carfinder/marktplatz/occassion-auto-kaufen',
+    label: 'Comparis.ch — Carfinder Suisse (comparateur multi-portails)',
+    url: 'https://fr.comparis.ch/carfinder',
   },
   {
-    label: 'CarForYou.ch — Occasions Suisse Essence 2019+',
-    url: 'https://www.carforyou.ch/fr/auto/suche?priceTo=35000&registrationYearFrom=2019&mileageTo=110000&fuelTypes=PETROL',
+    label: 'Autolina.ch — Occasions Suisse (garages & particuliers)',
+    url: 'https://www.autolina.ch/fr',
   },
   {
     label: 'Tutti.ch — Voitures Suisse (particuliers & garages)',
-    url: 'https://www.tutti.ch/fr/q/vehicules/voitures?price_max=35000',
+    url: 'https://www.tutti.ch/fr/c/vehicules/voitures',
+  },
+  {
+    label: 'Anibis.ch — Voitures Suisse romande',
+    url: 'https://www.anibis.ch/fr/c/v%C3%A9hicules-voitures--60',
   },
   {
     label: 'AMAG.ch — Occasions certifiées (Audi, VW, Skoda)',
-    url: 'https://www.amag.ch/fr/vehicules-d-occasion.html',
+    url: 'https://www.amag.ch/fr/occasion/vehicules',
   },
   {
     label: 'Emil Frey — Occasions Suisse (BMW, Volvo, etc.)',
-    url: 'https://www.emilfrey.ch/fr/occasions',
+    url: 'https://www.emilfrey.ch/fr',
   },
 ];
 
