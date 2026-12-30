@@ -232,21 +232,30 @@ export default function App() {
   const [compareIds, setCompareIds] = useState([]);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // New car manual form
+  // New car link-first autofill form
+  const [autofillLoading, setAutofillLoading] = useState(false);
+  const [autofillError, setAutofillError] = useState('');
+  const [autofillNote, setAutofillNote] = useState('');
+  const [showManualFields, setShowManualFields] = useState(false);
   const [newCar, setNewCar] = useState({
     brand: 'BMW',
     model: '',
     year: 2021,
-    price: 29900,
-    km: 75000,
-    power: 258,
-    trunkLiters: 470,
+    price: '',
+    km: '',
+    power: '',
+    trunkLiters: 500,
     engine: 'B48 2.0T Essence',
-    drivetrain: '4x4',
+    drivetrain: '4x4 (xDrive)',
     colorName: 'Noir / Gris',
     colorHex: '#1E293B',
     location: 'Suisse',
     driveTimeFromLausanne: '',
+    garage: 'Annonce ajoutée',
+    sourcePortal: 'Ajout manuel',
+    reliability: 90,
+    reliabilityNote: 'Annonce ajoutée manuellement depuis votre veille.',
+    highlights: [],
     url: '',
     image: '',
   });
@@ -726,32 +735,83 @@ export default function App() {
     }
   };
 
+  const handleAutofillFromUrl = async () => {
+    const rawUrl = newCar.url.trim();
+    if (!rawUrl || !user || autofillLoading) return;
+    setAutofillLoading(true);
+    setAutofillError('');
+    setAutofillNote('');
+    try {
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/listing-preview', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ url: rawUrl, autofill: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.error || `Erreur serveur (${res.status})`);
+      }
+      if (data.car) {
+        setNewCar((prev) => ({
+          ...prev,
+          ...data.car,
+          url: data.car.url || rawUrl,
+        }));
+      }
+      setShowManualFields(true);
+      if (data.likelySold) {
+        setAutofillError('Attention : cette annonce semble déjà vendue ou expirée sur le site.');
+      } else if (data.blocked) {
+        setAutofillNote('Champs pré-remplis via IA — vérifiez le prix et le kilométrage avant d’ajouter.');
+      } else {
+        setAutofillNote('Fiche remplie automatiquement ✓ Vérifiez puis cliquez sur Ajouter.');
+      }
+    } catch (err) {
+      setAutofillError(err.message || 'Impossible de lire ce lien automatiquement.');
+      setShowManualFields(true);
+    } finally {
+      setAutofillLoading(false);
+    }
+  };
+
   const handleAddCustomCar = async (e) => {
     e.preventDefault();
+    if (!showManualFields && newCar.url.trim()) {
+      await handleAutofillFromUrl();
+      return;
+    }
     if (!newCar.model.trim()) return;
     const id = `custom-${Date.now()}`;
     const trunkLiters = Number(newCar.trunkLiters) || 500;
+    const power = Number(newCar.power) || 0;
     const item = {
       id,
-      brand: newCar.brand,
+      brand: newCar.brand || 'BMW',
       model: newCar.model.trim(),
       year: Number(newCar.year) || 2021,
       price: Number(newCar.price) || 30000,
       km: Number(newCar.km) || 70000,
-      power: Number(newCar.power) || 250,
+      power,
       trunkLiters,
       engine: newCar.engine || 'Essence',
       transmission: 'Automatique',
-      drivetrain: newCar.drivetrain || '4x4',
+      drivetrain: newCar.drivetrain || '4x4 (xDrive)',
       colorName: newCar.colorName || 'Non spécifiée',
       colorHex: newCar.colorHex || '#1E293B',
       location: newCar.location || 'Suisse',
       driveTimeFromLausanne: newCar.driveTimeFromLausanne.trim() || 'Suisse',
-      garage: 'Annonce ajoutée',
-      sourcePortal: 'Ajout manuel',
-      reliability: 90,
-      reliabilityNote: 'Annonce ajoutée manuellement depuis votre veille.',
-      highlights: [`Coffre ${trunkLiters} L`, newCar.drivetrain || '4x4', `${newCar.power || 250} ch`],
+      garage: newCar.garage || 'Annonce ajoutée',
+      sourcePortal: newCar.sourcePortal || 'Ajout manuel',
+      reliability: Number(newCar.reliability) || 90,
+      reliabilityNote: newCar.reliabilityNote || 'Annonce ajoutée manuellement depuis votre veille.',
+      highlights:
+        Array.isArray(newCar.highlights) && newCar.highlights.length > 0
+          ? newCar.highlights
+          : [`Coffre ${trunkLiters} L`, newCar.drivetrain || '4x4', power ? `${power} ch` : 'Essence'],
       url: newCar.url.trim() || 'https://www.autoscout24.ch/fr',
       image: newCar.image.trim() || null,
       status: 'active',
@@ -766,7 +826,31 @@ export default function App() {
       localStorage.setItem(`${STORAGE_KEYS.localCars}_${roomCode}`, JSON.stringify(next));
     }
 
-    setNewCar({ ...newCar, model: '', url: '', image: '', driveTimeFromLausanne: '' });
+    setNewCar({
+      brand: 'BMW',
+      model: '',
+      year: 2021,
+      price: '',
+      km: '',
+      power: '',
+      trunkLiters: 500,
+      engine: 'B48 2.0T Essence',
+      drivetrain: '4x4 (xDrive)',
+      colorName: 'Noir / Gris',
+      colorHex: '#1E293B',
+      location: 'Suisse',
+      driveTimeFromLausanne: '',
+      garage: 'Annonce ajoutée',
+      sourcePortal: 'Ajout manuel',
+      reliability: 90,
+      reliabilityNote: 'Annonce ajoutée manuellement depuis votre veille.',
+      highlights: [],
+      url: '',
+      image: '',
+    });
+    setShowManualFields(false);
+    setAutofillError('');
+    setAutofillNote('');
     setTab('swipe');
   };
 
@@ -1780,121 +1864,144 @@ export default function App() {
 
             <form
               onSubmit={handleAddCustomCar}
-              className="p-4 rounded-2xl bg-[#11151E] border border-slate-800 space-y-3"
+              className="p-4 rounded-2xl bg-[#11151E] border border-sky-500/35 space-y-3"
             >
-              <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
-                <Plus className="w-4 h-4 text-sky-400" /> Ajouter une nouvelle annonce (synchro 2 téléphones)
-              </h3>
-              <div className="grid grid-cols-2 gap-2.5 text-base sm:text-xs">
-                <select
-                  value={newCar.brand}
-                  onChange={(e) => setNewCar({ ...newCar, brand: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                >
-                  <option>BMW</option>
-                  <option>Audi</option>
-                  <option>Volkswagen</option>
-                  <option>Skoda</option>
-                  <option>Volvo</option>
-                  <option>Mercedes-Benz</option>
-                  <option>Mazda</option>
-                  <option>Lexus</option>
-                  <option>Autre</option>
-                </select>
-                <input
-                  type="text"
-                  required
-                  placeholder="Modèle (ex. 330i Touring M)"
-                  value={newCar.model}
-                  onChange={(e) => setNewCar({ ...newCar, model: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
-                <input
-                  type="number"
-                  placeholder="Prix CHF"
-                  value={newCar.price}
-                  onChange={(e) => setNewCar({ ...newCar, price: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
-                <input
-                  type="number"
-                  placeholder="Kilométrage"
-                  value={newCar.km}
-                  onChange={(e) => setNewCar({ ...newCar, km: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
-                <input
-                  type="number"
-                  placeholder="Année"
-                  value={newCar.year}
-                  onChange={(e) => setNewCar({ ...newCar, year: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
-                <input
-                  type="number"
-                  placeholder="Coffre (L)"
-                  value={newCar.trunkLiters}
-                  onChange={(e) => setNewCar({ ...newCar, trunkLiters: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
-                <select
-                  value={newCar.drivetrain}
-                  onChange={(e) => setNewCar({ ...newCar, drivetrain: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                >
-                  <option value="4x4">4x4</option>
-                  <option value="Traction">Traction (FWD)</option>
-                </select>
-                <input
-                  type="text"
-                  placeholder="Lieu (ex. Berne BE)"
-                  value={newCar.location}
-                  onChange={(e) => setNewCar({ ...newCar, location: e.target.value })}
-                  className="w-full min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
-                />
+              <div>
+                <h3 className="text-sm font-extrabold text-white flex items-center gap-2">
+                  <Link2 className="w-4 h-4 text-sky-400" /> Ajouter une annonce par lien
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  Collez simplement le lien — l’app remplit le reste automatiquement.
+                </p>
               </div>
-              <input
-                type="text"
-                placeholder="Trajet depuis Lausanne (ex. ~1h10 de Lausanne)"
-                value={newCar.driveTimeFromLausanne}
-                onChange={(e) => setNewCar({ ...newCar, driveTimeFromLausanne: e.target.value })}
-                className="w-full px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
-              />
+
               <div className="flex gap-2">
                 <input
                   type="url"
-                  placeholder="Lien direct annonce (AutoScout24, Comparis, Tutti…)"
+                  required={!showManualFields}
+                  placeholder="https://www.autoscout24.ch/fr/d/..."
                   value={newCar.url}
-                  onChange={(e) => setNewCar({ ...newCar, url: e.target.value })}
+                  onChange={(e) => {
+                    setNewCar({ ...newCar, url: e.target.value });
+                    setAutofillError('');
+                  }}
                   className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
                 />
-                {user && newCar.url.trim() && (
-                  <button
-                    type="button"
-                    disabled={previewFetching}
-                    onClick={async () => {
-                      setPreviewFetching(true);
-                      const res = await fetchListingPreviewImage(newCar.url);
-                      if (res.image) setNewCar((prev) => ({ ...prev, image: res.image }));
-                      setPreviewFetching(false);
-                    }}
-                    className="px-3 py-2.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 text-xs font-bold shrink-0"
-                  >
-                    {previewFetching ? '…' : 'Photo'}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  disabled={!newCar.url.trim() || !user || autofillLoading}
+                  onClick={handleAutofillFromUrl}
+                  className="px-3.5 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 shrink-0 transition"
+                >
+                  <Sparkles className={`w-3.5 h-3.5 ${autofillLoading ? 'animate-spin' : ''}`} />
+                  <span>{autofillLoading ? 'Analyse…' : 'Remplir'}</span>
+                </button>
               </div>
-              {newCar.image && (
-                <div className="rounded-xl overflow-hidden border border-emerald-500/40 h-28 bg-[#0B0F17]">
-                  <img src={newCar.image} alt="Aperçu" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+
+              {autofillError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-xs text-rose-200">
+                  {autofillError}
                 </div>
               )}
-              <button
-                type="submit"
-                className="w-full py-3 rounded-xl bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs uppercase tracking-wider transition"
-              >
-                Ajouter au deck partagé
-              </button>
+
+              {autofillNote && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+                  {autofillNote}
+                </div>
+              )}
+
+              {!showManualFields && (
+                <button
+                  type="button"
+                  onClick={() => setShowManualFields(true)}
+                  className="text-[11px] text-slate-400 hover:text-slate-200 underline"
+                >
+                  Ou remplir les champs manuellement
+                </button>
+              )}
+
+              {showManualFields && (
+                <div className="space-y-2.5 pt-2 border-t border-slate-800">
+                  {newCar.image && (
+                    <div className="rounded-xl overflow-hidden border border-emerald-500/40 h-32 bg-[#0B0F17]">
+                      <img src={newCar.image} alt="Aperçu" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-2 text-base sm:text-xs">
+                    <input
+                      type="text"
+                      placeholder="Marque (ex. BMW)"
+                      value={newCar.brand}
+                      onChange={(e) => setNewCar({ ...newCar, brand: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="text"
+                      required
+                      placeholder="Modèle (ex. 330i xDrive Touring)"
+                      value={newCar.model}
+                      onChange={(e) => setNewCar({ ...newCar, model: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Prix CHF"
+                      value={newCar.price}
+                      onChange={(e) => setNewCar({ ...newCar, price: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Kilométrage"
+                      value={newCar.km}
+                      onChange={(e) => setNewCar({ ...newCar, km: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Année"
+                      value={newCar.year}
+                      onChange={(e) => setNewCar({ ...newCar, year: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Coffre (L)"
+                      value={newCar.trunkLiters}
+                      onChange={(e) => setNewCar({ ...newCar, trunkLiters: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Transmission (4x4 xDrive)"
+                      value={newCar.drivetrain}
+                      onChange={(e) => setNewCar({ ...newCar, drivetrain: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Lieu (ex. Berne BE)"
+                      value={newCar.location}
+                      onChange={(e) => setNewCar({ ...newCar, location: e.target.value })}
+                      className="w-full min-w-0 px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white"
+                    />
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Trajet depuis Lausanne (ex. ~1h10 de Lausanne)"
+                    value={newCar.driveTimeFromLausanne}
+                    onChange={(e) => setNewCar({ ...newCar, driveTimeFromLausanne: e.target.value })}
+                    className="w-full px-3 py-2 rounded-xl bg-[#0B0F17] border border-slate-700 text-white text-base sm:text-xs"
+                  />
+                  <button
+                    type="submit"
+                    className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs uppercase tracking-wider transition"
+                  >
+                    Ajouter au deck partagé
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         )}
